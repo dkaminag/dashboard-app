@@ -19,7 +19,9 @@ O teste usa segredos aleatórios e recusa banco que não seja local.
 
 ## Implantar (exige autorização do titular)
 
-Ainda não executado no Neon real. No Linux ou WSL2, com Node 24:
+Publicada em 22/12/2026, com as cinco conferências do `deploy.mjs` em PASS: <https://br-misty-darkness-aydj2mqf-centraljuridica.compute.c-5.us-east-2.aws.neon.tech>.
+
+No Linux ou WSL2, com Node 24:
 
 ```bash
 railway() { npx --yes @railway/cli "$@"; }
@@ -35,8 +37,8 @@ Se tudo der PASS, troque `CJ_INTAKE_BASE_URL` pelo endereço impresso no Cloudfl
 
 Voltar atrás: restaurar o valor anterior de `CJ_INTAKE_BASE_URL` e remover a função. O banco não é alterado pela troca.
 
-## A conferir na primeira implantação
+## Pontos de atenção
 
-- **IP do visitante.** Sem cabeçalho confirmado, todos os logins dividem um limite de 10 tentativas a cada 15 minutos. Verifique qual cabeçalho o Neon preenche e não deixa o cliente forjar, e só então defina `CJ_CLIENT_IP_HEADER`.
-- **Backup.** O Railway refazia a cópia de recuperação a cada deploy. Aqui isso não acontece: `final-drill.mjs` precisa ser executado à parte.
+- **IP do visitante.** O limite de login por IP usa o primeiro valor de `X-Forwarded-For`, que [segundo o Neon](https://neon.com/functions/templates/handle-form-submissions) é o endereço real do visitante. Não verificamos se um cliente consegue forjá-lo; o limite por usuário (10 tentativas em 15 minutos) vale em qualquer caso.
+- **Backup.** O Railway refazia a cópia de recuperação a cada deploy; aqui ela é manual: `node build.mjs && central node backup.mjs`. O comando só lê o banco principal, substitui a cópia anterior e confere se as duas são iguais.
 - **Cota gratuita por projeto e mês.** 10 horas de CPU ativa, 400 de espera e 1 milhão de chamadas na função; 100 CU-horas, 1 GB e 5 GB de tráfego no banco. Ao esgotar as horas ou o tráfego do banco, o serviço para até o ciclo seguinte, sem cobrança. [Fonte](https://neon.com/docs/introduction/plans), lida em 22/12/2026.

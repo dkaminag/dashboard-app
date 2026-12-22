@@ -19,6 +19,8 @@ const SKIP = /^CJ_(BEHIND_PROXY|TRUST_PROXY|DR_|QA_|ADMIN_|PREVIEW_|SCHEMA_PREPA
 
 function selectVariables(all) {
   const vars = Object.fromEntries(Object.entries(all).filter(([name, value]) => name.startsWith('CJ_') && !SKIP.test(name) && value !== ''));
+  // Segundo a Neon, o primeiro IP deste cabeçalho é o do visitante. Sem ele, todos dividem um só limite de login.
+  vars.CJ_CLIENT_IP_HEADER = 'x-forwarded-for';
   const problems = [];
   for (const [name, value] of Object.entries(vars)) {
     if (value.includes('${{')) problems.push(`${name}: é uma referência do Railway; não foi resolvida`);
