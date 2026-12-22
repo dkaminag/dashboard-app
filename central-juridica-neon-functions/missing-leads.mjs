@@ -6,7 +6,7 @@ const { Client } = createRequire(new URL('./.build/runtime/package.json', import
 async function readLeads(database) {
   const url = new URL(process.env.CJ_DATABASE_URL);
   if (process.env.CJ_PG_SSL === 'true') url.searchParams.set('sslmode', 'verify-full');
-  if (database) url.pathname = `/${database}`;
+  url.pathname = `/${database}`;
   const client = new Client({ connectionString: url.href, connectionTimeoutMillis: 15000 });
   await client.connect();
   try {
@@ -22,7 +22,7 @@ const phone = lead => String(lead.payload.phone || '').replace(/\D/g, '').replac
 const looksLikeTest = lead => /@(.+\.)?(example\.(com|org|net)|[^@]+\.(test|invalid|example))$/.test(email(lead))
   || /\b(teste?s?|qa|smoke|synthetic|sint[eé]tic[oa]|e2e)\b/i.test(`${lead.payload.name || ''} ${lead.payload.organization || ''}`.replaceAll('_', ' '));
 
-const current = await readLeads('');
+const current = await readLeads('central_juridica_v32_prod_r3');
 const ids = new Set(current.map(lead => lead.lead_id));
 const emails = new Set(current.map(email).filter(Boolean));
 const phones = new Set(current.map(phone).filter(Boolean));

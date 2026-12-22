@@ -4,6 +4,7 @@ Substitui só o container do Railway. O banco já está no Neon (`little-butterf
 
 - Mesmo runtime e mesmos patches de `dashboard-backend/Dockerfile.central-juridica-v32-isolated`; `fetch-adapter.mjs` só traduz a requisição.
 - Mudança própria: listener de erro no pool, porque o Neon suspende o banco ocioso.
+- Tela própria: **Contatos do site** (`leads-view.js`), só leitura. A v3.2 gravava os contatos, mas o painel não os mostrava.
 - `/` e `/api/*` respondem no mesmo endereço, como antes.
 
 ## Construir e testar
@@ -44,5 +45,5 @@ Voltar atrás: restaurar o valor anterior de `CJ_INTAKE_BASE_URL` e remover a fu
 ## Pontos de atenção
 
 - **IP do visitante.** O limite de login por IP usa o primeiro valor de `X-Forwarded-For`, que [segundo o Neon](https://neon.com/functions/templates/handle-form-submissions) é o endereço real do visitante. Não verificamos se um cliente consegue forjá-lo; o limite por usuário (10 tentativas em 15 minutos) vale em qualquer caso.
-- **Backup.** O Railway refazia a cópia de recuperação a cada deploy; aqui ela é manual: `node build.mjs && central node backup.mjs`. O comando só lê o banco principal, substitui a cópia anterior e confere se as duas são iguais.
+- **Backup.** O Railway refazia a cópia de recuperação a cada deploy; aqui ela é manual: `node build.mjs && central node backup.mjs`. O comando só lê o banco principal, para se a cópia anterior tiver registro que falte nele, substitui a cópia e confere se as duas são iguais.
 - **Cota gratuita por projeto e mês.** 10 horas de CPU ativa, 400 de espera e 1 milhão de chamadas na função; 100 CU-horas, 1 GB e 5 GB de tráfego no banco. Ao esgotar as horas ou o tráfego do banco, o serviço para até o ciclo seguinte, sem cobrança. [Fonte](https://neon.com/docs/introduction/plans), lida em 22/12/2026.

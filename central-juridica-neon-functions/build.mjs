@@ -40,6 +40,17 @@ await replaceOnce(
   "  return { store: new PostgresStateStore(pool), backend: 'postgres', pool };"
 );
 
+// A v3.2 grava os contatos do site e os serve em /api/leads, mas o painel não tinha tela para eles.
+const app = path.join(work, 'runtime/public/app.js');
+await replaceOnce(
+  path.join(work, 'runtime/public/index.html'),
+  '          <button data-view="clients">Clientes</button>\n',
+  '          <button data-view="leads">Contatos do site</button>\n          <button data-view="clients">Clientes</button>\n'
+);
+await replaceOnce(app, "clients:'Clientes',tasks:", "leads:'Contatos do site',clients:'Clientes',tasks:");
+await replaceOnce(app, "if(view==='clients') return await renderClients();", "if(view==='leads') return await renderLeads(); if(view==='clients') return await renderClients();");
+await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, 'leads-view.js'), 'utf8'));
+
 const binder = path.join(work, 'bind-runtime.mjs');
 await fs.copyFile(path.join(backend, 'start-central-juridica-v32-isolated.mjs'), binder);
 await replaceOnce(binder, "await import('./start.mjs');", '');
