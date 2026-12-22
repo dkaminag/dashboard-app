@@ -53,6 +53,7 @@ function neon(args, options) {
 }
 
 async function main([flag]) {
+  if (Number(process.versions.node.split('.')[0]) < 24) throw new Error(`Node ${process.versions.node} é antigo. Use o Node 24, o mesmo do Neon Functions.`);
   if (!process.env.CJ_DATABASE_URL) throw new Error('As variáveis do Railway não chegaram. Execute por "railway run", como no README.');
   const { vars, problems } = selectVariables(process.env);
   console.log(`Variáveis que vão para o Neon: ${Object.keys(vars).sort().join(', ')}`);
