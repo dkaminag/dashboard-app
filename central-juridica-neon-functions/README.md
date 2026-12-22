@@ -19,22 +19,13 @@ O teste usa segredos aleatórios e recusa banco que não seja local.
 
 ## Implantar (exige autorização do titular)
 
-Ainda não executado no Neon. Comandos conforme a [documentação de deploy](https://neon.com/docs/compute/functions/deploy).
+Ainda não executado no Neon real. No Linux ou WSL2, com Node 24:
 
-1. Copie as variáveis do serviço `central-juridica-v3-2-prod` no Railway para um arquivo `central.env` fora do repositório, uma por linha, sem aspas. Os mesmos valores são obrigatórios: chaves novas invalidariam auditoria, MFA e documentos.
-   - Obrigatórias: `CJ_ENV`, `CJ_SECURE_COOKIE`, `CJ_PG_SSL`, `CJ_DATABASE_URL`, `CJ_RUNTIME_DB_PASSWORD`, `CJ_DOCUMENT_STORAGE_MODE`, `CJ_INTAKE_ENABLED`, `CJ_INTAKE_TOKEN` e as chaves `CJ_AUDIT_*`, `CJ_MFA_*`, `CJ_DOCUMENT_KEY*`, `CJ_BACKUP_KEY*` e `CJ_IDEMPOTENCY_KEY` que existirem lá.
-   - Não copie: `CJ_BEHIND_PROXY`, `CJ_TRUST_PROXY`, `CJ_DR_DATABASE_URL`, `CJ_QA_*`, `PORT` e `RAILWAY_*`.
-2. Implante e apague o arquivo:
-
-   ```bash
-   mapfile -t vars < <(grep -E '^CJ_' central.env)
-   args=(); for v in "${vars[@]}"; do args+=(--env "$v"); done
-   neon functions deploy centraljuridica --src dist --no-bundle \
-     --project-id little-butterfly-23082309 --branch br-misty-darkness-aydj2mqf "${args[@]}"
-   ```
-
-3. Confira `/api/health` e `/api/ready` (200) e `/api/dashboard` sem login (401) no endereço devolvido.
-4. No Cloudflare Pages `britopeovezan-site`, ambiente Production, troque `CJ_INTAKE_BASE_URL` pelo endereço novo e publique de novo. Se `CJ_PUBLIC_BASE_URL` existir, atualize também na função.
+1. No Railway, serviço `central-juridica-v3-2-prod`, aba Variables, Raw Editor: copie tudo para `~/central.env`, fora do repositório. Os valores precisam ser os mesmos: chaves novas invalidariam auditoria, MFA e documentos.
+2. Confira sem publicar: `node deploy.mjs ~/central.env --check`. O script descarta o que não se aplica e mostra só nomes.
+3. Publique: `node build.mjs && node deploy.mjs ~/central.env`. O navegador abre para entrar no Neon. O script usa a CLI oficial (`npx neon`), confere os endereços e imprime o novo.
+4. No Cloudflare Pages `britopeovezan-site`, ambiente Production, troque `CJ_INTAKE_BASE_URL` pelo endereço impresso e publique de novo.
+5. Apague `~/central.env`.
 
 Voltar atrás: restaurar o valor anterior de `CJ_INTAKE_BASE_URL` e remover a função. O banco não é alterado pela troca.
 
