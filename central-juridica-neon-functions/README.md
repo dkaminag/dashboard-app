@@ -35,7 +35,7 @@ O `railway run` entrega as variáveis já resolvidas direto ao processo; o Raw E
 
 Se tudo der PASS, troque `CJ_INTAKE_BASE_URL` pelo endereço impresso no Cloudflare Pages `britopeovezan-site`, ambiente Production, e publique de novo.
 
-Se o formulário falhar ou o acesso for esquecido, `central node diagnose.mjs` confere a credencial de contato, os registros e a conta administrativa. Só lê e não mostra segredos. `central node databases.mjs` conta os registros em todos os bancos do Neon, inclusive os de versões antigas.
+Se o formulário falhar ou o acesso for esquecido, `central node diagnose.mjs` confere a credencial de contato, os registros e a conta administrativa. Só lê e não mostra segredos. `central node databases.mjs` conta os registros em todos os bancos do Neon, inclusive os de versões antigas. `central node missing-leads.mjs` diz quantos contatos dos bancos anteriores da v3.2 faltam no atual, sem mostrar dados pessoais.
 
 A conta de teste `CJ_QA_USER` não é necessária aqui; `central node disable-qa-user.mjs` a desativa com registro na auditoria.
 
