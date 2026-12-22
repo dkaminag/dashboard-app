@@ -1,5 +1,5 @@
-// Uso: node deploy.mjs caminho/central.env [--check]
-// Lê as variáveis copiadas do Railway (.env ou JSON), publica dist/ no Neon e confere o serviço.
+// Uso: railway run -p PROJETO -e production -s central-juridica-v3-2-prod -- node deploy.mjs [--check]
+// Recebe do Railway as variáveis já resolvidas, sem arquivo, publica dist/ no Neon e confere o serviço.
 // Imprime só nomes de variáveis, nunca valores.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -14,28 +14,14 @@ const SLUG = 'centraljuridica';
 const EXACT = { CJ_ENV: 'production', CJ_SECURE_COOKIE: 'true', CJ_PG_SSL: 'true', CJ_DOCUMENT_STORAGE_MODE: 'postgres', CJ_INTAKE_ENABLED: 'true' };
 const REQUIRED = ['CJ_DATABASE_URL', 'CJ_RUNTIME_DB_PASSWORD', 'CJ_INTAKE_TOKEN', 'CJ_IDEMPOTENCY_KEY'];
 const KEYRINGS = ['CJ_AUDIT', 'CJ_MFA', 'CJ_DOCUMENT', 'CJ_BACKUP'];
-// Proxy e recuperação são do container; contas QA e admin já existem no banco.
-const SKIP = /^CJ_(BEHIND_PROXY|TRUST_PROXY|DR_|QA_|ADMIN_|PREVIEW_|SCHEMA_PREPARED)/;
+// Proxy e recuperação são do container; contas QA e admin já existem no banco; marcadores de deploy ninguém lê.
+const SKIP = /^CJ_(BEHIND_PROXY|TRUST_PROXY|DR_|QA_|ADMIN_|PREVIEW_|SCHEMA_PREPARED|REF_|RELEASE_COMMIT)|_REV$/;
 
-export function parseVariables(text) {
-  if (text.trimStart().startsWith('{')) return JSON.parse(text);
-  const vars = {};
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-    if (!match) continue;
-    let value = match[2];
-    if (/^'.*'$/.test(value)) value = value.slice(1, -1);
-    else if (/^".*"$/.test(value)) value = value.slice(1, -1).replace(/\\(["\\])/g, '$1');
-    vars[match[1]] = value;
-  }
-  return vars;
-}
-
-export function selectVariables(all) {
+function selectVariables(all) {
   const vars = Object.fromEntries(Object.entries(all).filter(([name, value]) => name.startsWith('CJ_') && !SKIP.test(name) && value !== ''));
   const problems = [];
   for (const [name, value] of Object.entries(vars)) {
-    if (value.includes('${{')) problems.push(`${name}: é uma referência do Railway; copie o valor final`);
+    if (value.includes('${{')) problems.push(`${name}: é uma referência do Railway; não foi resolvida`);
     if (name.endsWith('_KEYRING')) {
       try { JSON.parse(value); } catch { problems.push(`${name}: JSON inválido`); }
     }
@@ -66,9 +52,9 @@ function neon(args, options) {
   return result.stdout;
 }
 
-async function main([file, flag]) {
-  if (!file) throw new Error('Informe o arquivo de variáveis: node deploy.mjs ~/central.env');
-  const { vars, problems } = selectVariables(parseVariables(await fs.readFile(file, 'utf8')));
+async function main([flag]) {
+  if (!process.env.CJ_DATABASE_URL) throw new Error('As variáveis do Railway não chegaram. Execute por "railway run", como no README.');
+  const { vars, problems } = selectVariables(process.env);
   console.log(`Variáveis que vão para o Neon: ${Object.keys(vars).sort().join(', ')}`);
   if (problems.length) throw new Error(`Nada foi publicado. Corrija:\n- ${problems.join('\n- ')}`);
   if (flag === '--check') return console.log('PASS conferência das variáveis. Nada foi publicado.');
@@ -83,9 +69,7 @@ async function main([file, flag]) {
   if (!base) throw new Error('Publicado, mas o Neon não devolveu o endereço. Rode "npx neon functions get centraljuridica".');
   console.log(`Endereço da Central: ${base}`);
   if (!await verify(base)) throw new Error('Publicado, mas a conferência falhou. Não troque o endereço no Cloudflare.');
-  console.log(`\nPASS. No Cloudflare Pages, defina CJ_INTAKE_BASE_URL = ${base}\nDepois apague o arquivo de variáveis: ${file}`);
+  console.log(`\nPASS. No Cloudflare Pages, defina CJ_INTAKE_BASE_URL = ${base}`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).catch(error => { console.error(`FAIL ${error.message}`); process.exit(1); });
-}
+main(process.argv.slice(2)).catch(error => { console.error(`FAIL ${error.message}`); process.exit(1); });

@@ -21,11 +21,17 @@ O teste usa segredos aleatórios e recusa banco que não seja local.
 
 Ainda não executado no Neon real. No Linux ou WSL2, com Node 24:
 
-1. No Railway, serviço `central-juridica-v3-2-prod`, aba Variables, Raw Editor: copie tudo para `~/central.env`, fora do repositório. Os valores precisam ser os mesmos: chaves novas invalidariam auditoria, MFA e documentos.
-2. Confira sem publicar: `node deploy.mjs ~/central.env --check`. O script descarta o que não se aplica e mostra só nomes.
-3. Publique: `node build.mjs && node deploy.mjs ~/central.env`. O navegador abre para entrar no Neon. O script usa a CLI oficial (`npx neon`), confere os endereços e imprime o novo.
-4. No Cloudflare Pages `britopeovezan-site`, ambiente Production, troque `CJ_INTAKE_BASE_URL` pelo endereço impresso e publique de novo.
-5. Apague `~/central.env`.
+```bash
+railway() { npx --yes @railway/cli "$@"; }
+central() { railway run -p 3bea1a5c-b620-4680-96bb-9312e3d69567 -e production -s central-juridica-v3-2-prod -- "$@"; }
+railway login --browserless
+central node deploy.mjs --check                 # confere, sem publicar
+node build.mjs && central node deploy.mjs       # publica e testa
+```
+
+O `railway run` entrega as variáveis já resolvidas direto ao processo; o Raw Editor mostra só as referências `${{…}}`. Nada é gravado em disco e o script mostra só nomes. Os valores precisam ser os mesmos: chaves novas invalidariam auditoria, MFA e documentos.
+
+Se tudo der PASS, troque `CJ_INTAKE_BASE_URL` pelo endereço impresso no Cloudflare Pages `britopeovezan-site`, ambiente Production, e publique de novo.
 
 Voltar atrás: restaurar o valor anterior de `CJ_INTAKE_BASE_URL` e remover a função. O banco não é alterado pela troca.
 
