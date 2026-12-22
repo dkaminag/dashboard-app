@@ -72,6 +72,7 @@ await new Promise(resolve => server.listen(Number(process.env.E2E_PORT || 0), '1
 const base = `http://127.0.0.1:${server.address().port}`;
 
 await run(path.join(repo, 'central-juridica-v32-verifier/smoke.mjs'), here, { CJ_PREVIEW_BASE_URL: base });
+await run(path.join(here, 'diagnose.mjs'), here, { DIAGNOSE_BASE_URL: base });
 await run(path.join(here, 'backup.mjs'), here);
 console.log(JSON.stringify({ event: 'NEON_FUNCTION_LOCAL_E2E', passed: true, node: process.version }));
 if (process.env.E2E_KEEP === 'true') console.log(`mantido em ${base}`);
