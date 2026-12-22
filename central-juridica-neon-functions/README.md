@@ -40,6 +40,15 @@ Se o formulário falhar ou o acesso for esquecido, `central node diagnose.mjs` c
 
 A conta de teste `CJ_QA_USER` não é necessária aqui; `central node disable-qa-user.mjs` a desativa com registro na auditoria.
 
+## Cofre das chaves, sem depender do Railway
+
+```bash
+node vault.mjs save ~/central-chaves/central-juridica.vault
+central() { node vault.mjs run ~/central-chaves/central-juridica.vault -- "$@"; }
+```
+
+`save` lê as variáveis de todos os serviços e ambientes do projeto no Railway e as grava em um arquivo cifrado (AES-256-GCM, senha por scrypt), sem mostrar valores. Com a segunda linha, os comandos deste documento passam a usar o arquivo. Guarde uma cópia fora deste computador e a senha em outro lugar: sem os dois, auditoria, MFA e documentos cifrados não podem ser recuperados. O arquivo nunca deve entrar neste repositório, que é público.
+
 Voltar atrás: restaurar o valor anterior de `CJ_INTAKE_BASE_URL` e remover a função. O banco não é alterado pela troca.
 
 ## Pontos de atenção
