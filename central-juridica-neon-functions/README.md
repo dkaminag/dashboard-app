@@ -37,6 +37,8 @@ Se tudo der PASS, troque `CJ_INTAKE_BASE_URL` pelo endereço impresso no Cloudfl
 
 Se o formulário falhar ou o acesso for esquecido, `central node diagnose.mjs` confere a credencial de contato, os registros e a conta administrativa. Só lê e não mostra segredos. `central node databases.mjs` conta os registros em todos os bancos do Neon, inclusive os de versões antigas.
 
+A conta de teste `CJ_QA_USER` não é necessária aqui; `central node disable-qa-user.mjs` a desativa com registro na auditoria.
+
 Voltar atrás: restaurar o valor anterior de `CJ_INTAKE_BASE_URL` e remover a função. O banco não é alterado pela troca.
 
 ## Pontos de atenção

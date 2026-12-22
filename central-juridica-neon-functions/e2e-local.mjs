@@ -73,6 +73,14 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 await run(path.join(repo, 'central-juridica-v32-verifier/smoke.mjs'), here, { CJ_PREVIEW_BASE_URL: base });
 await run(path.join(here, 'diagnose.mjs'), here, { DIAGNOSE_BASE_URL: base });
+const qaLogin = async () => (await fetch(`${base}/api/login`, {
+  method: 'POST', headers: { 'content-type': 'application/json', origin: base },
+  body: JSON.stringify({ username: env.CJ_QA_USER, password: env.CJ_QA_PASSWORD })
+})).status;
+if (await qaLogin() !== 200) throw new Error('A conta QA deveria entrar antes de ser desativada.');
+await run(path.join(here, 'disable-qa-user.mjs'), here);
+await run(path.join(here, 'disable-qa-user.mjs'), here);
+if (await qaLogin() !== 401) throw new Error('A conta QA ainda entra depois de desativada.');
 await run(path.join(here, 'backup.mjs'), here);
 console.log(JSON.stringify({ event: 'NEON_FUNCTION_LOCAL_E2E', passed: true, node: process.version }));
 if (process.env.E2E_KEEP === 'true') console.log(`mantido em ${base}`);
