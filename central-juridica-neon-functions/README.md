@@ -13,10 +13,22 @@ Node 24 (o do Neon Functions) e um PostgreSQL local vazio:
 
 ```bash
 node build.mjs
+node --test djen.test.mjs
 E2E_PG_URL=postgres://postgres:SENHA@127.0.0.1:5432/postgres node e2e-local.mjs
 ```
 
 O teste usa segredos aleatórios e recusa banco que não seja local.
+
+## Intimações do DJEN por OAB
+
+O CNJ recusa consulta de fora do Brasil, e esta função roda nos EUA. Por isso quem consulta é o navegador do advogado (`djen-view.js`); a Central (`djen.mjs`) recebe só metadados: número, tribunal, órgão, tipo, data e endereço da certidão. O texto da intimação não é gravado.
+
+- Um administrador ou advogado cadastra as OABs em **Intimações › OABs**. Elas ficam no banco, nunca neste repositório.
+- A consulta roda uma vez por dia, quando alguém com permissão abre a Visão geral, e pelo botão **Consultar agora**. Se ninguém abrir o painel, não há consulta; a seguinte recomeça de onde parou, com 3 dias de sobreposição.
+- Período só conta como consultado se o DJEN entregou tudo. Falha, limite ou resposta de outra OAB aparecem como erro.
+- Cada publicação entra como evidência pendente, com vínculo sugerido pelo número do processo. Vincular ou arquivar exige administrador ou advogado e vai para a auditoria.
+- Não calcula prazo. Cancelamento posterior de publicação já gravada não é atualizado.
+- As publicações entram na cópia de recuperação; a lista de OABs, não. Depois de restaurar, cadastre-as de novo: a primeira consulta cobre 30 dias.
 
 ## Implantar (exige autorização do titular)
 
