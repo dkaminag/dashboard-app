@@ -100,7 +100,7 @@ async function renderDjen() {
   const review = djenCan('admin', 'lawyer');
   const checked = d.oabs.map(o => `${o.oab}: ${o.until ? `consultada até ${date(o.until)}` : 'ainda não consultada'}`).join(' · ');
   const rows = d.items.map(x => `<tr><td>${date(x.availableOn)}<br><small>${esc(x.oab)}</small></td><td><strong>${esc(x.number || 'Sem número')}</strong><br><small>${esc(processes[x.processId] || (processes[x.proposedProcessId] ? `sugerido: ${processes[x.proposedProcessId]}` : 'processo não cadastrado'))}</small></td><td>${esc(x.court)}<br><small>${esc(x.organ)}</small></td><td>${esc(x.kind)}<br><small>${esc(x.documentType)}</small>${x.cancelled ? '<br><span class="badge high">Cancelada</span>' : ''}</td><td><span class="badge">${esc(x.status)}</span></td><td>${x.sourceReference ? `<a href="${esc(x.sourceReference)}" target="_blank" rel="noopener noreferrer">Certidão</a> ` : ''}${review && x.status === 'Pendente' ? `<button class="action-link djen-review" data-id="${x.id}">Revisar</button>` : ''}</td></tr>`).join('');
-  content.innerHTML = `<div class="toolbar"><div><span class="badge">${d.pending} pendente(s)</span></div><div>${review ? '<button id="djenOabs" class="secondary">OABs</button> ' : ''}${djenCan('admin', 'lawyer', 'assistant') && d.oabs.length ? '<button id="djenRun" class="primary">Consultar agora</button>' : ''}</div></div><div class="panel"><p class="muted">${esc(checked || 'Cadastre a OAB para começar.')}</p><p class="muted">A data é a da disponibilização, não a da publicação. O prazo não é calculado aqui: confira a certidão e os autos. A consulta não substitui o acompanhamento do Domicílio Judicial e dos sistemas dos tribunais.</p>${rows ? `<div class="table-wrap"><table><thead><tr><th>Disponibilizada</th><th>Processo</th><th>Tribunal</th><th>Tipo</th><th>Situação</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">Nenhuma intimação registrada.</div>'}</div>`;
+  content.innerHTML = `<div class="toolbar"><div><span class="badge">${d.pending} pendente(s)</span></div><div>${review ? '<button id="djenOabs" class="secondary">OABs</button> ' : ''}${djenCan('admin', 'lawyer', 'assistant') && d.oabs.length ? '<button id="djenRun" class="primary">Consultar agora</button>' : ''}</div></div><div class="panel"><p class="muted">${esc(checked || 'Cadastre a OAB para começar.')}</p><p class="muted">A data é a da disponibilização, não a da publicação. O prazo sugerido na revisão depende dos dias que você informar: confira a certidão e os autos. A consulta não substitui o acompanhamento do Domicílio Judicial e dos sistemas dos tribunais.</p>${rows ? `<div class="table-wrap"><table><thead><tr><th>Disponibilizada</th><th>Processo</th><th>Tribunal</th><th>Tipo</th><th>Situação</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">Nenhuma intimação registrada.</div>'}</div>`;
   if ($('#djenOabs')) $('#djenOabs').onclick = () => openDjenOabs(d.oabs);
   if ($('#djenRun')) $('#djenRun').onclick = async event => {
     event.target.disabled = true; event.target.textContent = 'Consultando…';
@@ -121,8 +121,25 @@ function openDjenOabs(oabs) {
 }
 
 function openDjenReview(item) {
-  openModal('Revisar intimação', `<div class="form-grid"><p class="wide"><strong>${esc(item.number || 'Sem número')}</strong><br><span class="muted">${esc(item.court)} · ${esc(item.organ)} · disponibilizada em ${date(item.availableOn)}</span></p><label>Decisão<select name="decision"><option value="Vincular">Vincular ao processo</option><option value="Descartar" ${state.processes.length ? '' : 'selected'}>Arquivar sem vínculo</option></select></label><label>Processo<select name="processId"><option value="">Selecione</option>${state.processes.map(p => `<option value="${p.id}" ${p.id === item.proposedProcessId ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></label><label class="wide">Providência ou nota<textarea name="reviewNote"></textarea></label><p class="muted wide">A decisão fica na auditoria e não pode ser alterada. O prazo deve ser lançado em Tarefas &amp; Prazos.</p></div>`, async fd => {
-    await api(`/api/evidence/${item.id}/review`, { method: 'PATCH', body: JSON.stringify(Object.fromEntries(fd)) });
-    toast('Revisão registrada.'); renderDjen();
+  openModal('Revisar intimação', `<div class="form-grid"><p class="wide"><strong>${esc(item.number || 'Sem número')}</strong><br><span class="muted">${esc(item.court)} · ${esc(item.organ)} · disponibilizada em ${date(item.availableOn)}</span></p><label>Decisão<select name="decision"><option value="Vincular">Vincular ao processo</option><option value="Descartar" ${state.processes.length ? '' : 'selected'}>Arquivar sem vínculo</option></select></label><label>Processo<select name="processId"><option value="">Selecione</option>${state.processes.map(p => `<option value="${p.id}" ${p.id === item.proposedProcessId ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></label>${item.cancelled ? '<p class="wide">Publicação cancelada: sem sugestão de prazo.</p>' : '<label>Prazo em dias úteis (opcional)<input name="days" type="number" min="1" max="180" step="1" placeholder="Leia na intimação"></label><label>Criar tarefa para<input name="dueDate" type="date"></label><p class="wide" id="djenDeadline">Informe os dias já com eventual contagem em dobro. O sistema não lê o prazo na intimação.</p>'}<label class="wide">Providência ou nota<textarea name="reviewNote"></textarea></label><p class="muted wide">A decisão fica na auditoria e não pode ser alterada.</p></div>`, async fd => {
+    const { days, dueDate, ...review } = Object.fromEntries(fd);
+    if (days && !dueDate) throw new Error('Informe a data da tarefa ou apague os dias.');
+    if (dueDate && review.decision !== 'Vincular') throw new Error('Para criar a tarefa, vincule ao processo.');
+    if (dueDate && !review.processId) throw new Error('Selecione o processo.');
+    // A tarefa vem primeiro: se a revisão falhar, repetir não duplica nem deixa o prazo sem tarefa.
+    if (dueDate) await api('/api/tasks', { method: 'POST', headers: { 'Idempotency-Key': `djen-${item.id}-${dueDate}` }, body: JSON.stringify({ title: `Prazo: ${review.reviewNote || item.kind} · ${item.number || 'sem número'}`.slice(0, 220), processId: review.processId, priority: 'Alta', dueDate }) });
+    await api(`/api/evidence/${item.id}/review`, { method: 'PATCH', body: JSON.stringify(review) });
+    toast(dueDate ? 'Revisão registrada e tarefa criada.' : 'Revisão registrada.'); renderDjen();
   }, 'Registrar decisão');
+  const days = $('#modalForm [name=days]');
+  if (days) days.oninput = () => {
+    const due = $('#modalForm [name=dueDate]'), text = $('#djenDeadline');
+    due.value = '';
+    if (!days.value) { text.textContent = 'Informe os dias já com eventual contagem em dobro. O sistema não lê o prazo na intimação.'; return; }
+    try {
+      const r = prazoSuggest(item.availableOn, Number(days.value), item.court || '');
+      due.value = r.end;
+      text.innerHTML = `Publicação em ${date(r.published)}, contagem desde ${date(r.start)}. <strong>Limite seguro: ${date(r.end)}.</strong> ${r.courtEnd ? `Com o calendário do ${esc(item.court)}: ${date(r.courtEnd)}, se as suspensões forem comprovadas.` : `Sem calendário do ${esc(item.court || 'tribunal')} para o período.`} Confirme nos autos. Não vale para prazo penal, em horas ou em dias corridos, nem para intimação feita por outro meio.`;
+    } catch (error) { text.textContent = error.message; }
+  };
 }
