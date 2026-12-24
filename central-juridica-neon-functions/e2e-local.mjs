@@ -73,6 +73,8 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 await run(path.join(repo, 'central-juridica-v32-verifier/smoke.mjs'), here, { CJ_PREVIEW_BASE_URL: base });
 await run(path.join(here, 'diagnose.mjs'), here, { DIAGNOSE_BASE_URL: base });
+const { djenE2e } = await import('./e2e-djen.mjs');
+const djen = await djenE2e({ base, env });
 const qaLogin = async () => (await fetch(`${base}/api/login`, {
   method: 'POST', headers: { 'content-type': 'application/json', origin: base },
   body: JSON.stringify({ username: env.CJ_QA_USER, password: env.CJ_QA_PASSWORD })
@@ -92,5 +94,5 @@ const kept = (await copy.query("SELECT 1 FROM central_juridica_leads WHERE lead_
 await copy.end();
 if (!refused || !kept) throw new Error('O backup deveria parar quando a cópia tem um registro que falta no principal.');
 console.log(JSON.stringify({ event: 'NEON_FUNCTION_LOCAL_E2E', passed: true, node: process.version }));
-if (process.env.E2E_KEEP === 'true') console.log(`mantido em ${base}`);
+if (process.env.E2E_KEEP === 'true') console.log(JSON.stringify({ event: 'E2E_KEPT', base, cookie: djen.cookie }));
 else process.exit(0);

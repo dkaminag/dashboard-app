@@ -51,6 +51,36 @@ await replaceOnce(app, "clients:'Clientes',tasks:", "leads:'Contatos do site',cl
 await replaceOnce(app, "if(view==='clients') return await renderClients();", "if(view==='leads') return await renderLeads(); if(view==='clients') return await renderClients();");
 await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, 'leads-view.js'), 'utf8'));
 
+// Intimações do DJEN: servidor em djen.mjs, consulta e tela em djen-view.js.
+const server = path.join(work, 'runtime/src/server.mjs');
+await fs.copyFile(path.join(here, 'djen.mjs'), path.join(work, 'runtime/src/djen.mjs'));
+await replaceOnce(server, "import { publicLead, validateLeadInput, validateLeadUpdate } from './leads.mjs';", "import { publicLead, validateLeadInput, validateLeadUpdate } from './leads.mjs';\nimport { createDjen } from './djen.mjs';");
+await replaceOnce(server, "const backupKeyring = loadBackupKeyring();\n", "const backupKeyring = loadBackupKeyring();\nconst djen = pool ? createDjen({ pool, auditKeyring, timeZone: process.env.CJ_TIMEZONE }) : null;\n");
+await replaceOnce(server, "connect-src 'self';", "connect-src 'self' https://comunicaapi.pje.jus.br;");
+await replaceOnce(server, "  if (req.method === 'GET' && url.pathname === '/api/evidence') {", `  if (djen && req.method === 'GET' && url.pathname === '/api/djen') {
+    requirePermission(session, 'evidence:read');
+    return json(res, 200, await djen.status(), requestId);
+  }
+  if (djen && req.method === 'PUT' && url.pathname === '/api/djen/oabs') {
+    requirePermission(session, 'evidence:review');
+    return json(res, 200, await djen.setOabs(await readBody(req, 4 * 1024), { user: session.user, requestId }), requestId);
+  }
+  if (djen && req.method === 'POST' && url.pathname === '/api/djen/import') {
+    requirePermission(session, 'evidence:ingest');
+    const body = await readBody(req, 2 * 1024 * 1024);
+    return json(res, 200, await djen.importPeriod(body, { user: session.user, requestId, processes: await store.listProcesses() }), requestId);
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/evidence') {`);
+await replaceOnce(
+  path.join(work, 'runtime/public/index.html'),
+  '          <button data-view="tasks">Tarefas & Prazos</button>\n',
+  '          <button data-view="djen">Intimações</button>\n          <button data-view="tasks">Tarefas & Prazos</button>\n'
+);
+await replaceOnce(app, "clients:'Clientes',tasks:", "clients:'Clientes',djen:'Intimações',tasks:");
+await replaceOnce(app, "if(view==='dashboard') return await renderDashboard();", "if(view==='dashboard'){ await renderDashboard(); djenNotice(); return; } if(view==='djen') return await renderDjen();");
+await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, 'djen-view.js'), 'utf8'));
+
 const binder = path.join(work, 'bind-runtime.mjs');
 await fs.copyFile(path.join(backend, 'start-central-juridica-v32-isolated.mjs'), binder);
 await replaceOnce(binder, "await import('./start.mjs');", '');
