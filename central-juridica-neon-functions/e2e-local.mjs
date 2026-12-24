@@ -75,6 +75,8 @@ await run(path.join(repo, 'central-juridica-v32-verifier/smoke.mjs'), here, { CJ
 await run(path.join(here, 'diagnose.mjs'), here, { DIAGNOSE_BASE_URL: base });
 const { djenE2e } = await import('./e2e-djen.mjs');
 const djen = await djenE2e({ base, env });
+const { atendimentoE2e } = await import('./e2e-atendimento.mjs');
+await atendimentoE2e({ base, cookie: djen.cookie });
 const qaLogin = async () => (await fetch(`${base}/api/login`, {
   method: 'POST', headers: { 'content-type': 'application/json', origin: base },
   body: JSON.stringify({ username: env.CJ_QA_USER, password: env.CJ_QA_PASSWORD })

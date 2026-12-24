@@ -81,6 +81,24 @@ await replaceOnce(app, "clients:'Clientes',tasks:", "clients:'Clientes',djen:'In
 await replaceOnce(app, "if(view==='dashboard') return await renderDashboard();", "if(view==='dashboard'){ await renderDashboard(); djenNotice(); return; } if(view==='djen') return await renderDjen();");
 for (const file of ['djen-prazo.js', 'djen-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
 
+// Atendimento: pasta do cliente, contrato e procuração, ata e atualização de débito. Sem tabela nova.
+await fs.copyFile(path.join(here, 'indices.mjs'), path.join(work, 'runtime/src/indices.mjs'));
+await replaceOnce(server, "import { createDjen } from './djen.mjs';", "import { createDjen } from './djen.mjs';\nimport { createIndices } from './indices.mjs';\nconst indices = createIndices();");
+await replaceOnce(server, "  if (djen && req.method === 'GET' && url.pathname === '/api/djen') {", `  if (req.method === 'GET' && url.pathname === '/api/indices') {
+    requirePermission(session, 'documents:read');
+    return json(res, 200, await indices(), requestId);
+  }
+  if (djen && req.method === 'GET' && url.pathname === '/api/djen') {`);
+await replaceOnce(
+  path.join(work, 'runtime/public/index.html'),
+  '          <button data-view="djen">Intimações</button>\n',
+  '          <button data-view="atendimento">Atendimento</button>\n          <button data-view="djen">Intimações</button>\n'
+);
+await replaceOnce(app, "djen:'Intimações',tasks:", "atendimento:'Atendimento',djen:'Intimações',tasks:");
+await replaceOnce(app, "if(view==='djen') return await renderDjen();", "if(view==='djen') return await renderDjen(); if(view==='atendimento') return await renderAtendimento();");
+for (const file of ['debito.js', 'docx.js', 'atendimento-textos.js', 'atendimento-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
+await fs.appendFile(path.join(work, 'runtime/public/styles.css'), '\n.check-line{display:flex;align-items:center;gap:10px;font-weight:500;margin-top:8px}.check-line input{width:auto}\n.app>*{min-width:0}\n');
+
 const binder = path.join(work, 'bind-runtime.mjs');
 await fs.copyFile(path.join(backend, 'start-central-juridica-v32-isolated.mjs'), binder);
 await replaceOnce(binder, "await import('./start.mjs');", '');

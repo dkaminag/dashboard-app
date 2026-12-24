@@ -13,7 +13,7 @@ Node 24 (o do Neon Functions) e um PostgreSQL local vazio:
 
 ```bash
 node build.mjs
-node --test djen.test.mjs
+node --test djen.test.mjs atendimento.test.mjs
 E2E_PG_URL=postgres://postgres:SENHA@127.0.0.1:5432/postgres node e2e-local.mjs
 ```
 
@@ -30,6 +30,17 @@ O CNJ recusa consulta de fora do Brasil, e esta função roda nos EUA. Por isso 
 - Na revisão, o advogado informa os dias úteis e recebe o limite seguro e, para TJPR, TRT9 e STJ, a data pelo calendário do tribunal (`djen-prazo.js`, mesma regra do `prazo_processual.py` do SAN). A tarefa só nasce quando ele confirma. O sistema não lê o prazo no texto. Calendários vão até 19/12/2027; ao atualizar o SAN, atualize aqui o arquivo e os casos de teste.
 - Cancelamento posterior de publicação já gravada não é atualizado.
 - As publicações entram na cópia de recuperação; a lista de OABs, não. Depois de restaurar, cadastre-as de novo: a primeira consulta cobre 30 dias.
+
+## Atendimento
+
+Tela com quatro ferramentas, sem tabela nova. O que é salvo vira documento do processo, com a cifra, a auditoria e a cópia de recuperação que já existem.
+
+- **Pasta do cliente:** lista de documentos por tipo de caso, ajustável em cada caso, e mensagem pedindo só o que falta. O item é o prefixo do nome do arquivo, como `[CTPS] foto.jpg`; a lista ajustada fica em `Lista de documentos do caso.txt`, e vale a mais recente. A Central não envia mensagem: ela copia o texto ou abre o WhatsApp.
+- **Contrato e procuração:** minutas em Word (`atendimento-textos.js`). Lacuna sai realçada, e os poderes especiais do CPC, art. 105, só entram se marcados. CPF e endereço do cliente ficam só no documento. Os dados do escritório ficam lembrados no navegador.
+- **Ata da primeira consulta:** roteiro de perguntas por tipo de caso.
+- **Atualização de débito** (`debito.js`): IPCA (SGS 433) e taxa legal (SGS 29543), lidos do Banco Central pelo servidor (`indices.mjs`). Juros simples e proporcionais aos dias corridos (Resolução CMN 5.171/2024, art. 6º). Só aceita datas a partir de 30/08/2024 e recusa mês sem índice divulgado. Não serve para débito trabalhista, tributário ou da Fazenda Pública. O dia inicial não conta, e o IPCA vai do mês do vencimento até o mês anterior ao da data final: o advogado confere se o tribunal usa outra convenção.
+
+`debito.casos.json` tem 200 casos calculados por outro método, em decimal exato. Os modelos são ponto de partida e exigem revisão do advogado.
 
 ## Implantar (exige autorização do titular)
 
