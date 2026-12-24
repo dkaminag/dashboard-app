@@ -61,7 +61,7 @@ async function renderCaseFile(process, client) {
     items = (await response.text()).split('\n').slice(1).map(cleanItem).filter(Boolean);
   }
   if (state.caseProcess !== process.id || !$('#casePanel')) return;
-  const status = caseFileStatus(items, documents.filter(d => d.name !== CASE_LIST_NAME));
+  const status = caseFileStatus(items, documents.filter(d => d.name !== CASE_LIST_NAME && !d.name.startsWith(EXAM_PREFIX)));
   const write = canSaveDocuments(), message = missingMessage(client.name, status.missing), link = whatsappLink(client.phone, message);
   const docLink = d => `<a class="action-link" href="/api/documents/${encodeURIComponent(d.id)}/content">${esc(d.name.replace(/^\[[^\]]+\] /, ''))}</a>`;
   $('#casePanel').innerHTML = `<div class="toolbar"><h3>Pasta de ${esc(client.name)}</h3><span class="badge ${status.missing.length ? 'mid' : 'low'}">${items.length - status.missing.length} de ${items.length} recebidos</span></div>
