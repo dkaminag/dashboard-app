@@ -81,3 +81,13 @@ test('falha no meio não marca o período como consultado', async () => {
   await assert.rejects(djenSync(mock.options), /conexão do Brasil/);
   assert.deepEqual(sent.map(s => [s.from, s.to]), [['2026-12-10', '2026-12-16']]);
 });
+
+test('prazo sugerido é igual ao do calculador do SAN em 300 casos', async () => {
+  const context = vm.createContext({});
+  vm.runInContext(`${await fs.readFile(new URL('./djen-prazo.js', import.meta.url), 'utf8')}\nglobalThis.suggest = prazoSuggest;`, context);
+  const cases = JSON.parse(await fs.readFile(new URL('./djen-prazo.casos.json', import.meta.url), 'utf8'));
+  assert.equal(cases.length, 300);
+  for (const [day, days, court, published, start, end, courtEnd] of cases) assert.equal(JSON.stringify(context.suggest(day, days, court)), JSON.stringify({ published, start, end, courtEnd }), `${day} ${days} ${court}`);
+  assert.equal(context.suggest('2027-01-29', 15, 'constructor').courtEnd, null);
+  for (const n of [0, 1.5, 181, NaN]) assert.throws(() => context.suggest('2027-01-29', n));
+});

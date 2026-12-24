@@ -27,7 +27,8 @@ O CNJ recusa consulta de fora do Brasil, e esta função roda nos EUA. Por isso 
 - A consulta roda uma vez por dia, quando alguém com permissão abre a Visão geral, e pelo botão **Consultar agora**. Se ninguém abrir o painel, não há consulta; a seguinte recomeça de onde parou, com 3 dias de sobreposição.
 - Período só conta como consultado se o DJEN entregou tudo. Falha, limite ou resposta de outra OAB aparecem como erro.
 - Cada publicação entra como evidência pendente, com vínculo sugerido pelo número do processo. Vincular ou arquivar exige administrador ou advogado e vai para a auditoria.
-- Não calcula prazo. Cancelamento posterior de publicação já gravada não é atualizado.
+- Na revisão, o advogado informa os dias úteis e recebe o limite seguro e, para TJPR, TRT9 e STJ, a data pelo calendário do tribunal (`djen-prazo.js`, mesma regra do `prazo_processual.py` do SAN). A tarefa só nasce quando ele confirma. O sistema não lê o prazo no texto. Calendários vão até 19/12/2027; ao atualizar o SAN, atualize aqui o arquivo e os casos de teste.
+- Cancelamento posterior de publicação já gravada não é atualizado.
 - As publicações entram na cópia de recuperação; a lista de OABs, não. Depois de restaurar, cadastre-as de novo: a primeira consulta cobre 30 dias.
 
 ## Implantar (exige autorização do titular)

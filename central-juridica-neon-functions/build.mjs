@@ -79,7 +79,7 @@ await replaceOnce(
 );
 await replaceOnce(app, "clients:'Clientes',tasks:", "clients:'Clientes',djen:'Intimações',tasks:");
 await replaceOnce(app, "if(view==='dashboard') return await renderDashboard();", "if(view==='dashboard'){ await renderDashboard(); djenNotice(); return; } if(view==='djen') return await renderDjen();");
-await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, 'djen-view.js'), 'utf8'));
+for (const file of ['djen-prazo.js', 'djen-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
 
 const binder = path.join(work, 'bind-runtime.mjs');
 await fs.copyFile(path.join(backend, 'start-central-juridica-v32-isolated.mjs'), binder);
