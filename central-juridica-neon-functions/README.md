@@ -40,6 +40,8 @@ Tela com quatro ferramentas, sem tabela nova. O que é salvo vira documento do p
 - **Ata da primeira consulta:** roteiro de perguntas por tipo de caso.
 - **Atualização de débito** (`debito.js`): IPCA (SGS 433) e taxa legal (SGS 29543), lidos do Banco Central pelo servidor (`indices.mjs`). Juros simples e proporcionais aos dias corridos (Resolução CMN 5.171/2024, art. 6º). Só aceita datas a partir de 30/08/2024 e recusa mês sem índice divulgado. Não serve para débito trabalhista, tributário ou da Fazenda Pública. O dia inicial não conta, e o IPCA vai do mês do vencimento até o mês anterior ao da data final: o advogado confere se o tribunal usa outra convenção.
 
+Todo documento em Word sai com número de página. Se o nome do escritório for preenchido em Contrato e procuração, ele vira o timbre, com endereço, telefone e e-mail; fica guardado só no aparelho.
+
 `debito.casos.json` tem 200 casos calculados por outro método, em decimal exato. Os modelos são ponto de partida e exigem revisão do advogado.
 
 ## Implantar (exige autorização do titular)
