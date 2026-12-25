@@ -1,4 +1,5 @@
 // Gera um .docx simples no navegador, sem dependência. Blocos: { h }, { p, center }, { table: [[...]] }.
+// Timbre: { name, lines } no cabeçalho de todas as páginas. O número da página sai sempre.
 const docxXml = value => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function docxCrc(bytes) {
@@ -27,18 +28,27 @@ function docxZip(files) {
   return out;
 }
 
-function docxFile(blocks) {
+function docxFile(blocks, letterhead = null) {
   // Campo que falta sai realçado: [PREENCHER: CPF]
   const runs = (text, bold) => String(text ?? '').split(/(\[PREENCHER: [^\]]+\])/).filter(Boolean).map(part => `<w:r><w:rPr>${bold ? '<w:b/>' : ''}${part.startsWith('[PREENCHER: ') ? '<w:highlight w:val="yellow"/>' : ''}</w:rPr>${part.split('\n').map(line => `<w:t xml:space="preserve">${docxXml(line)}</w:t>`).join('<w:br/>')}</w:r>`).join('');
   const paragraph = (text, { bold = false, align = 'both', after = 120, next = false } = {}) => `<w:p><w:pPr>${next ? '<w:keepNext/>' : ''}<w:spacing w:after="${after}"/><w:jc w:val="${align}"/></w:pPr>${runs(text, bold)}</w:p>`;
   const table = rows => `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b => `<w:${b} w:val="single" w:sz="4" w:color="999999"/>`).join('')}</w:tblBorders></w:tblPr><w:tblGrid>${rows[0].map(() => `<w:gridCol w:w="${Math.floor(9000 / rows[0].length)}"/>`).join('')}</w:tblGrid>${rows.map((row, i) => `<w:tr>${i ? '' : '<w:trPr><w:tblHeader/></w:trPr>'}${row.map(cell => `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9000 / row.length)}" w:type="dxa"/></w:tcPr>${paragraph(cell, { bold: !i, align: 'left', after: 20 })}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl><w:p/>`;
   const body = blocks.map(b => b.table ? table(b.table) : b.h ? paragraph(b.h, { bold: true, align: b.center ? 'center' : 'left', next: true }) : paragraph(b.p, { align: b.center ? 'center' : b.p.includes('\n') ? 'left' : 'both' })).join('');
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const small = '<w:color w:val="555555"/><w:sz w:val="16"/>';
+  const field = code => `<w:r><w:rPr>${small}</w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:rPr>${small}</w:rPr><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r><w:rPr>${small}</w:rPr><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr>${small}</w:rPr><w:t>1</w:t></w:r><w:r><w:rPr>${small}</w:rPr><w:fldChar w:fldCharType="end"/></w:r>`;
+  const label = text => `<w:r><w:rPr>${small}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const lines = (letterhead?.lines || []).filter(Boolean), hasHeader = Boolean(letterhead?.name || lines.length);
+  const header = `${letterhead?.name ? `<w:p><w:pPr><w:spacing w:after="20"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">${docxXml(letterhead.name)}</w:t></w:r></w:p>` : ''}<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="6" w:color="999999"/></w:pBdr><w:spacing w:after="240"/><w:jc w:val="center"/></w:pPr>${label(docxXml(lines.join(' · ')))}</w:p>`;
+  const part = (name, type) => `<Override PartName="/word/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${type}+xml"/>`;
   return docxZip([
-    ['[Content_Types].xml', `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`],
+    ['[Content_Types].xml', `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>${part('footer1', 'footer')}${hasHeader ? part('header1', 'header') : ''}</Types>`],
     ['_rels/.rels', `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`],
-    ['word/_rels/document.xml.rels', `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['word/_rels/document.xml.rels', `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>${hasHeader ? '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' : ''}</Relationships>`],
+    ['word/footer1.xml', `${head}<w:ftr ${ns}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${label('Página ')}${field('PAGE')}${label(' de ')}${field('NUMPAGES')}</w:p></w:ftr>`],
+    ...(hasHeader ? [['word/header1.xml', `${head}<w:hdr ${ns}>${header}</w:hdr>`]] : []),
     ['word/styles.xml', `${head}<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:lang w:val="pt-BR"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`],
-    ['word/document.xml', `${head}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1418" w:right="1418" w:bottom="1418" w:left="1418" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>`]
+    ['word/document.xml', `${head}<w:document ${ns}><w:body>${body}<w:sectPr>${hasHeader ? '<w:headerReference w:type="default" r:id="rId3"/>' : ''}<w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1418" w:right="1418" w:bottom="1418" w:left="1418" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>`]
   ]);
 }

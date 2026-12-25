@@ -2,7 +2,10 @@
 // Nada aqui cria tabela: o que é salvo vira documento do processo, com a cifra, a auditoria e a cópia que já existem.
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const CASE_LIST_NAME = 'Lista de documentos do caso.txt';
-const OFFICE_FIELDS = ['lawyers', 'officeAddress', 'officeEmail', 'city'];
+const OFFICE_FIELDS = ['officeName', 'officePhone', 'lawyers', 'officeAddress', 'officeEmail', 'city'];
+function officeData() { try { return JSON.parse(localStorage.getItem('central-escritorio') || '{}') || {}; } catch { return {}; } }
+// Sem nome do escritório não há timbre: contato solto no topo pareceria erro.
+const letterheadOf = office => office.officeName ? { name: office.officeName, lines: [office.officeAddress, office.officePhone, office.officeEmail] } : null;
 const bytesToBase64 = bytes => fileToBase64(new Blob([bytes]));
 const canSaveDocuments = () => state.session?.role !== 'auditor';
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -24,7 +27,7 @@ function downloadBytes(name, bytes) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 async function deliverDocx(processId, title, blocks) {
-  const name = `${title} ${todayIso()}.docx`, bytes = docxFile(blocks);
+  const name = `${title} ${todayIso()}.docx`, bytes = docxFile(blocks, letterheadOf(officeData()));
   if (processId && canSaveDocuments()) await saveCaseDocument(processId, name, DOCX_MIME, bytes);
   downloadBytes(name, bytes);
 }
@@ -116,8 +119,7 @@ function openInterview(process, client) {
 }
 
 function openContract(process, client) {
-  let office = {};
-  try { office = JSON.parse(localStorage.getItem('central-escritorio') || '{}') || {}; } catch { office = {}; }
+  const office = officeData();
   const input = (name, label, value = '', extra = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
   const checks = (name, values) => `<div class="wide">${values.map(v => `<label class="check-line"><input type="checkbox" name="${name}" value="${esc(v)}"> ${esc(v)}</label>`).join('')}</div>`;
   openModal('Contrato e procuração', `<div class="form-grid">
@@ -131,8 +133,8 @@ function openContract(process, client) {
     ${input('fixedFee', 'Honorário fixo (R$)', '', 'placeholder="3.500,00"')}${input('payment', 'Forma e vencimentos')}${input('successFee', 'Êxito (%)', '', 'inputmode="decimal"')}${input('settlement', 'Honorários se houver acordo')}${input('expenses', 'Regra das despesas', '', 'placeholder="com aprovação prévia acima de R$ 200,00"')}${input('termination', 'Honorários se o contrato acabar antes')}
     <p class="wide"><strong>Poderes especiais da procuração</strong><br><span class="muted">Marque só o que o cliente autorizou.</span></p>${checks('powers', SPECIAL_POWERS)}
     <label class="check-line wide"><input type="checkbox" name="substitution"> Permitir substabelecimento</label>
-    <p class="wide"><strong>Escritório</strong><br><span class="muted">Fica lembrado só neste aparelho.</span></p>
-    <label class="wide">Advogados e OAB<textarea name="lawyers" rows="2">${esc(office.lawyers || '')}</textarea></label>${input('officeAddress', 'Endereço', office.officeAddress)}${input('officeEmail', 'E-mail', office.officeEmail)}${input('city', 'Cidade da assinatura', office.city)}
+    <p class="wide"><strong>Escritório</strong><br><span class="muted">Fica lembrado só neste aparelho e vira o timbre de todos os documentos em Word.</span></p>
+    ${input('officeName', 'Nome do escritório no timbre', office.officeName, 'maxlength="80"')}${input('officePhone', 'Telefone no timbre', office.officePhone)}    <label class="wide">Advogados e OAB<textarea name="lawyers" rows="2">${esc(office.lawyers || '')}</textarea></label>${input('officeAddress', 'Endereço', office.officeAddress)}${input('officeEmail', 'E-mail', office.officeEmail)}${input('city', 'Cidade da assinatura', office.city)}
     <p class="muted wide">O que ficar em branco sai realçado no Word. Os dados do cliente ficam só no documento gerado. Revise antes de assinar.</p></div>`, async fd => {
     const d = { ...Object.fromEntries(fd), scope: fd.getAll('scope'), powers: fd.getAll('powers'), substitution: fd.has('substitution'), dateText: todayText() };
     if (d.fixedFee && parseMoney(d.fixedFee) === null) throw new Error('Escreva o honorário fixo assim: 3.500,00.');
