@@ -42,6 +42,17 @@ Tela com quatro ferramentas, sem tabela nova. O que é salvo vira documento do p
 
 `debito.casos.json` tem 200 casos calculados por outro método, em decimal exato. Os modelos são ponto de partida e exigem revisão do advogado.
 
+## Rotina
+
+Quatro ferramentas em uma tela, sem IA, sem tabela nova e sem envio automático:
+
+- **Colar publicação.** Lê número, data e prazo por regra, mostra o calendário dos dias contados e a lista do que conferir. Havendo mais de um prazo, ou prazo em horas, meses ou dias corridos, não escolhe. Cria as tarefas marcadas e guarda o texto no processo.
+- **Perícias.** Ficha com data, local, perito, quesitos e laudo. Cada data vira tarefa; mudar a data muda a tarefa aberta.
+- **Honorários.** Divide o valor em parcelas no Financeiro, com os centavos fechando, e prepara a cobrança dos vencidos.
+- **Clientes sem notícia.** Dias desde o último aviso registrado. Cobrança não conta como notícia.
+
+Os prazos usam a mesma regra das Intimações. Feriado local só entra nos tribunais que têm calendário em `djen-prazo.js`. Testes: `node build.mjs && node --test rotina.test.mjs`.
+
 ## Implantar (exige autorização do titular)
 
 Publicada em 22/12/2026, com as cinco conferências do `deploy.mjs` em PASS: <https://br-misty-darkness-aydj2mqf-centraljuridica.compute.c-5.us-east-2.aws.neon.tech>.

@@ -99,6 +99,17 @@ await replaceOnce(app, "if(view==='djen') return await renderDjen();", "if(view=
 for (const file of ['debito.js', 'docx.js', 'atendimento-textos.js', 'atendimento-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
 await fs.appendFile(path.join(work, 'runtime/public/styles.css'), '\n.check-line{display:flex;align-items:center;gap:10px;font-weight:500;margin-top:8px}.check-line input{width:auto}\n.app>*{min-width:0}\n');
 
+// Rotina: colar publicação, perícias, honorários vencidos e clientes sem notícia. Só tela, sobre as rotas que já existem.
+await replaceOnce(
+  path.join(work, 'runtime/public/index.html'),
+  '          <button data-view="djen">Intimações</button>\n',
+  '          <button data-view="rotina">Rotina</button>\n          <button data-view="djen">Intimações</button>\n'
+);
+await replaceOnce(app, "djen:'Intimações',tasks:", "rotina:'Rotina',djen:'Intimações',tasks:");
+await replaceOnce(app, "if(view==='djen') return await renderDjen();", "if(view==='djen') return await renderDjen(); if(view==='rotina') return await renderRotina();");
+for (const file of ['rotina.js', 'rotina-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
+await fs.appendFile(path.join(work, 'runtime/public/styles.css'), '\n[hidden]{display:none!important}.list-item .toolbar-actions{margin-top:10px}.deadline-months{display:flex;flex-wrap:wrap;gap:16px}.deadline-month{width:auto;min-width:0;border-collapse:collapse}.deadline-month caption{font-weight:700;text-align:left}.deadline-month th,.deadline-month td{padding:4px 7px;text-align:center;border:0}.deadline-month .day-start{outline:2px solid currentColor;outline-offset:-2px}.deadline-month .day-on{background:#dbe7f5;color:#12233a}.deadline-month .day-end{background:#12233a;color:#fff;font-weight:700}\n');
+
 const binder = path.join(work, 'bind-runtime.mjs');
 await fs.copyFile(path.join(backend, 'start-central-juridica-v32-isolated.mjs'), binder);
 await replaceOnce(binder, "await import('./start.mjs');", '');
