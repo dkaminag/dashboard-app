@@ -86,3 +86,12 @@ test('Word gerado é um pacote válido e escapa o texto', async () => {
   assert.equal(Buffer.from(bytes.slice(0, 4)).toString('hex'), '504b0304');
   assert.ok(Buffer.from(bytes).includes('a &lt;b&gt; &amp; &quot;c&quot;'));
 });
+test('Word sai numerado, com timbre só quando há nome do escritório', async () => {
+  const long = Array.from({ length: 60 }, (_, i) => ({ p: `Parágrafo fictício ${i + 1} com texto suficiente para ocupar a linha inteira do documento de teste.` }));
+  const bytes = app.docxFile(long, { name: 'Escritório "Fictício" & Filhos', lines: ['Rua A, 10', '', 'contato@exemplo.test'] });
+  await fs.writeFile('.build/timbre.docx', bytes);
+  const withHead = Buffer.from(bytes).toString(), plainDoc = Buffer.from(app.docxFile([{ p: 'x' }])).toString();
+  assert.ok(withHead.includes('Escritório &quot;Fictício&quot; &amp; Filhos') && withHead.includes('Rua A, 10 · contato@exemplo.test'));
+  assert.ok(withHead.includes('NUMPAGES') && plainDoc.includes('NUMPAGES'));
+  assert.ok(!plainDoc.includes('header1.xml'));
+});
