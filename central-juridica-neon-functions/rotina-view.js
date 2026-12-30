@@ -42,7 +42,7 @@ function openNotice(kind, client, processes, textFor) {
     const text = ready(), processId = fd.get('processId') || processes[0].id;
     await saveCaseText(processId, `${NOTICE_PREFIX}${kind} ${todayIso()}.txt`, `Registrado em ${new Date().toISOString()} por ${state.session?.name || state.session?.username || ''}\n\n${text}`);
     toast('Aviso registrado no processo.');
-    if (state.view === 'rotina') await renderRotina();
+    if (['rotina', 'dashboard'].includes(state.view)) await refreshView();
   } : null, 'Registrar que avisei');
   const ready = () => { const text = $('#noticeText').value.trim(); if (!text) throw new Error('Escreva a mensagem.'); if (noticePending(text)) throw new Error('Complete ou apague o trecho entre colchetes.'); return text; };
   const guarded = fn => async () => { try { await fn(ready()); } catch (error) { toast(error.message); } };
@@ -73,7 +73,7 @@ function openPublication() {
     await saveCaseText(processId, `Publicação ${fd.get('dateValue') || today}.txt`, fd.get('text'));
     toast('Publicação guardada e tarefas criadas.');
     const client = state.clients.find(c => c.id === process.clientId);
-    if (state.view === 'rotina') await renderRotina();
+    if (['rotina', 'dashboard'].includes(state.view)) await refreshView();
     setTimeout(() => openNotice('publicação', client, [process], p => noticeTexts.publication({ name: client?.name, title: p.title, end: dueDate })), 0);
   }, 'Registrar');
   const CHECK_TASK = 'Conferir a publicação e o prazo nos autos', form = $('#modalForm'), field = name => form.querySelector(`[name=${name}]`);
