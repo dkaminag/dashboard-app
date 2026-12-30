@@ -138,27 +138,33 @@ const djenCan = (...roles) => roles.includes(state.session?.role);
 const djenKind = x => [x.kind, plain(x.documentType) === plain(x.kind) ? '' : x.documentType].filter(Boolean).join(' · ');
 const djenStep = (i, n) => $$('[data-djen-step]').forEach(e => { e.className = 'muted'; e.textContent = `Consultando o DJEN: parte ${i} de ${n}. Mantenha esta aba aberta.`; });
 
-// Aviso na tela Hoje: consulta uma vez por dia e deixa a falha à vista.
+// Número no menu: vermelho quando há processo com prazo curto que pode ter vencido.
+function djenCount(d) { setCount('djen', d.pending, djenQueue(d.items, state.processes, d.today).some(g => g.late)); }
+
+// Quadro na tela Hoje: consulta uma vez por dia e deixa a falha à vista.
 async function djenNotice() {
-  const box = document.createElement('div');
+  const box = $('#djenSlot');
+  if (!box) return;
   box.className = 'panel'; box.id = 'djenNotice';
-  content.prepend(box);
-  const show = (text, error = false) => { box.innerHTML = `<h3>Intimações do DJEN</h3><p data-djen-step class="${error ? 'danger-text' : 'muted'}">${esc(text)}</p><button class="${error ? 'primary' : 'secondary'}">Abrir intimações</button>`; box.querySelector('button').onclick = () => navigate('djen'); };
+  const show = (text, error = false) => { box.innerHTML = `<h3>Intimações</h3><p data-djen-step class="${error ? 'danger-text' : 'muted'}">${esc(text)}</p><button class="${error ? 'primary' : 'secondary'}" data-go="djen">Abrir intimações</button>`; };
   let d = null;
   try {
     d = await api('/api/djen');
     if (!d.oabs.length) return show(djenInfo(d).text, true);
     if (d.oabs.some(o => !o.checkedToday)) {
       if (!djenCan('admin', 'lawyer', 'assistant')) return show(djenInfo(d).text, true);
+      // Concluir uma tarefa redesenha esta tela: uma consulta que acabou de falhar espera dez minutos ou o botão de Intimações.
+      if (state.djenError && Date.now() - state.djenFailedAt < 600000) { djenCount(d); return show(djenInfo(d, state.djenError).text, true); }
       show('Consultando o DJEN. Mantenha esta aba aberta.');
       state.djenError = '';
       await djenSync({ step: djenStep });
       d = await api('/api/djen');
     }
+    djenCount(d);
     const late = djenQueue(d.items, state.processes, d.today).filter(g => g.late).length;
-    show(d.pending ? `Consultado hoje. ${d.pending} para revisar${late ? `; em ${late} processo(s), um prazo curto pode ter vencido` : ''}.` : 'Consultado hoje. Nada para revisar.', late > 0);
+    show(d.pending ? `Consultado hoje. ${d.pending} para revisar${late ? `; em ${qty(late, 'processo')}, um prazo curto pode ter vencido` : ''}.` : 'Consultado hoje. Nada para revisar.', late > 0);
   } catch (error) {
-    state.djenError = error.message;
+    state.djenError = error.message; state.djenFailedAt = Date.now();
     show(`Consulta de hoje não concluída. ${error.message}${d?.pending ? ` Há ${d.pending} para revisar.` : ''}`, true);
   }
 }
@@ -167,8 +173,8 @@ async function djenConsult() {
   const button = $('#djenRun');
   if (button) { button.disabled = true; button.textContent = 'Consultando…'; }
   state.djenError = '';
-  try { const created = await djenSync({ step: djenStep }); toast(created ? `${created} intimação(ões) nova(s).` : 'Consulta feita. Nenhuma intimação nova.'); }
-  catch (error) { state.djenError = error.message; }
+  try { const created = await djenSync({ step: djenStep }); toast(created ? `${qty(created, 'intimação nova', 'intimações novas')}.` : 'Consulta feita. Nenhuma intimação nova.'); }
+  catch (error) { state.djenError = error.message; state.djenFailedAt = Date.now(); }
   if (state.view === 'djen') await renderDjen({ auto: false });
 }
 
@@ -177,16 +183,17 @@ function djenRow(g, today, review) {
   for (const x of g.items) { const label = `${date(x.availableOn)} · ${djenKind(x)}`; kinds.set(label, [...(kinds.get(label) || []), x]); }
   const publications = [...kinds].map(([label, xs]) => { const text = `${esc(label)}${xs.length > 1 ? ` (${xs.length})` : ''}`, link = xs[0].sourceReference; return `<li>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text}</li>`; }).join('');
   const limits = g.limits.map(l => `<li${l.end < today ? ' class="danger-text"' : ''}>${l.days} dias úteis: ${date(l.end)}${l.end < today ? ' (passou)' : ''}</li>`).join('');
-  return `<tr><td><strong>${esc(g.number || 'Sem número')}</strong><br><small>${esc(g.process?.title || 'processo não cadastrado')}</small><div class="flags">${g.flags.map(([text, tone]) => `<span class="badge ${tone}">${text}</span>`).join('')}</div></td><td>${esc(g.court)}<br><small>${esc(g.organs.join('; '))}</small></td><td><ul class="plain-list">${publications}</ul></td><td>${limits ? `<ul class="plain-list">${limits}</ul>` : g.criminal ? 'Prazo penal: conte em dias corridos, nos autos.' : g.flags.some(([text]) => text.startsWith('Pauta')) ? 'Veja a data da sessão na pauta.' : '—'}</td><td>${review ? `<button class="primary djen-review" data-key="${esc(g.key)}">Revisar</button>` : ''}</td></tr>`;
+  return `<tr><td><strong>${esc(g.number || 'Sem número')}</strong><br>${g.process ? `<button class="action-link process-open" data-id="${esc(g.process.id)}">${esc(g.process.title)}</button>` : '<small>processo não cadastrado</small>'}<div class="flags">${g.flags.map(([text, tone]) => `<span class="badge ${tone}">${text}</span>`).join('')}</div></td><td>${esc(g.court)}<br><small>${esc(g.organs.join('; '))}</small></td><td><ul class="plain-list">${publications}</ul></td><td>${limits ? `<ul class="plain-list">${limits}</ul>` : g.criminal ? 'Prazo penal: conte em dias corridos, nos autos.' : g.flags.some(([text]) => text.startsWith('Pauta')) ? 'Veja a data da sessão na pauta.' : '—'}</td><td>${review ? `<button class="primary djen-review" data-key="${esc(g.key)}">Revisar</button>` : ''}</td></tr>`;
 }
 
 async function renderDjen({ auto = true } = {}) {
   const [d] = await Promise.all([api('/api/djen'), refreshCore()]);
   if (state.view !== 'djen') return;
   const ask = djenCan('admin', 'lawyer', 'assistant'), review = djenCan('admin', 'lawyer');
+  djenCount(d);
   const queue = state.djenQueue = djenQueue(d.items, state.processes, d.today), reviewed = d.items.filter(x => x.status !== 'Pendente');
   const late = queue.filter(g => g.late).length, listed = queue.reduce((n, g) => n + g.items.length, 0), info = djenInfo(d, state.djenError), titles = Object.fromEntries(state.processes.map(p => [p.id, p.title]));
-  content.innerHTML = `<div class="toolbar"><div>${d.pending || info.ok ? `<strong>${d.pending} para revisar</strong>${queue.length ? ` em ${queue.length} processo(s)` : ''}` : '<strong>Consulta pendente</strong>'}${late ? ` <span class="badge high">${late} com prazo curto que pode ter vencido</span>` : ''}</div><div class="toolbar-actions">${review ? '<button id="djenOabs" class="secondary">OABs</button>' : ''}${ask && d.oabs.length ? '<button id="djenRun" class="primary">Consultar agora</button>' : ''}</div></div>
+  content.innerHTML = `<div class="toolbar"><div>${d.pending || info.ok ? `<strong>${d.pending} para revisar</strong>${queue.length ? ` em ${qty(queue.length, 'processo')}` : ''}` : '<strong>Consulta pendente</strong>'}${late ? ` <span class="badge high">${late} com prazo curto que pode ter vencido</span>` : ''}</div><div class="toolbar-actions">${review ? '<button id="djenOabs" class="secondary">OABs</button>' : ''}${ask && d.oabs.length ? '<button id="djenRun" class="primary">Consultar agora</button>' : ''}</div></div>
     <div class="panel"><p id="djenState" role="status" data-djen-step class="${info.ok ? 'muted' : 'danger-text'}">${esc(info.text)}</p><details><summary>Como ler esta lista</summary><p class="muted">Cada linha é um processo, do mais antigo para o mais novo. Os limites são referência: contam da intimação mais antiga e só descontam feriado nacional e a suspensão de 20/12 a 20/01. Vale o prazo escrito na intimação. Esta consulta não substitui o Domicílio Judicial nem os sistemas dos tribunais.</p></details></div>
     <div class="panel">${queue.length ? `<input id="djenSearch" class="search" type="search" aria-label="Buscar intimação" placeholder="Número, vara ou processo" value="${esc(state.djenSearch || '')}"><div id="djenList"></div>${listed < d.pending ? `<p class="danger-text">Mostrando as ${listed} mais antigas de ${d.pending}. As outras aparecem conforme você revisa.</p>` : ''}` : `<div class="empty">${info.ok ? 'Nada para revisar.' : 'A lista aparece depois da consulta.'}</div>`}</div>
     ${reviewed.length ? `<details class="panel" id="djenDone"><summary>Já revisadas (${reviewed.length})</summary><div class="table-wrap"><table><thead><tr><th>Disponibilizada</th><th>Processo</th><th>Tipo</th><th>Decisão</th><th>Nota</th></tr></thead><tbody>${reviewed.map(x => `<tr><td>${date(x.availableOn)}</td><td><strong>${esc(x.number || 'Sem número')}</strong><br><small>${esc(titles[x.processId] || '')}</small></td><td>${esc(djenKind(x))}</td><td><span class="badge">${esc(x.status)}</span></td><td>${esc(x.reviewNote || '—')}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
@@ -194,7 +201,7 @@ async function renderDjen({ auto = true } = {}) {
     const raw = state.djenSearch = $('#djenSearch').value, q = plain(raw), n = onlyDigits(raw);
     const rows = queue.filter(g => !q || plain(`${g.court} ${g.organs.join(' ')} ${g.process?.title || ''} ${g.flags.join(' ')}`).includes(q) || (n.length > 3 && g.key.includes(n)));
     $('#djenList').innerHTML = rows.length ? `<div class="table-wrap"><table><thead><tr><th>Processo</th><th>Onde</th><th>Publicações</th><th>Limite de referência</th><th></th></tr></thead><tbody>${rows.map(g => djenRow(g, d.today, review)).join('')}</tbody></table></div>` : '<div class="empty">Nenhuma intimação com esse texto.</div>';
-    $$('.djen-review').forEach(b => { b.onclick = () => openDjenReview(b.dataset.key); });
+    $$('.djen-review').forEach(b => { b.onclick = () => openDjenReview(b.dataset.key); }); bindProcessLinks();
   };
   if ($('#djenSearch')) { $('#djenSearch').oninput = draw; draw(); }
   if ($('#djenOabs')) $('#djenOabs').onclick = () => openDjenOabs(d.oabs);
@@ -237,7 +244,7 @@ function openDjenReview(key) {
       try { await api(`/api/evidence/${id}/review`, { method: 'PATCH', body: JSON.stringify({ decision, processId, reviewNote }) }); saved.add(id); }
       catch (error) { throw Object.assign(new Error(`${error.message}${saved.size ? ` Já ficaram registradas ${saved.size} de ${ids.length}. Tente de novo para concluir.` : ''}`), { handled: error.handled }); }
     }
-    toast(`${ids.length} publicação(ões) revisada(s)${dueDate ? ' e tarefa criada' : ''}.`); await renderDjen({ auto: false });
+    toast(`${qty(ids.length, 'publicação revisada', 'publicações revisadas')}${dueDate ? ' e tarefa criada' : ''}.`); await renderDjen({ auto: false });
   }, 'Registrar decisão');
 
   const form = $('#modalForm'), field = name => form.querySelector(`[name=${name}]`), turn = $('#modalTitle');

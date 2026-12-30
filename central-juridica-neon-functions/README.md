@@ -4,7 +4,7 @@ Substitui só o container do Railway. O banco já está no Neon (`little-butterf
 
 - Mesmo runtime e mesmos patches de `dashboard-backend/Dockerfile.central-juridica-v32-isolated`; `fetch-adapter.mjs` só traduz a requisição.
 - Mudança própria: listener de erro no pool, porque o Neon suspende o banco ocioso.
-- Tela própria: **Contatos do site** (`leads-view.js`), só leitura. A v3.2 gravava os contatos, mas o painel não os mostrava.
+- Página, tema e letra próprios (`pagina.html`, `tema.css`, `fonte.woff2`, `marca.svg`), no lugar dos da v3.2. As telas daqui entram no fim do `app.js`; a função declarada por último vale. Licenças em `LICENCAS.txt`.
 - `/` e `/api/*` respondem no mesmo endereço, como antes.
 
 ## Construir e testar
@@ -35,8 +35,9 @@ O CNJ recusa consulta de fora do Brasil, e esta função roda nos EUA. Por isso 
 
 ## Atendimento
 
-Tela com quatro ferramentas, sem tabela nova. O que é salvo vira documento do processo, com a cifra, a auditoria e a cópia de recuperação que já existem.
+Tela com cinco ferramentas, sem tabela nova. O que é salvo vira documento do processo, com a cifra, a auditoria e a cópia de recuperação que já existem.
 
+- **Prescrição e decadência** (`casos.js`): nove situações de texto legal expresso, com a base ao lado. A data é o teto; o que suspende ou interrompe fica com a advogada, que precisa marcar a conferência antes de criar os alertas. Benefício do INSS, seguro e títulos de crédito ficam de fora, porque têm regras próprias.
 - **Pasta do cliente:** lista de documentos por tipo de caso, ajustável em cada caso, e mensagem pedindo só o que falta. O item é o prefixo do nome do arquivo, como `[CTPS] foto.jpg`; a lista ajustada fica em `Lista de documentos do caso.txt`, e vale a mais recente. A Central não envia mensagem: ela copia o texto ou abre o WhatsApp.
 - **Contrato e procuração:** minutas em Word (`atendimento-textos.js`). Lacuna sai realçada, e os poderes especiais do CPC, art. 105, só entram se marcados. CPF e endereço do cliente ficam só no documento. Os dados do escritório ficam lembrados no navegador.
 - **Ata da primeira consulta:** roteiro de perguntas por tipo de caso.
@@ -59,8 +60,11 @@ Os prazos usam a mesma regra das Intimações. Feriado local só entra nos tribu
 
 ## Uso, importação e DataJud
 
-- `uso-view.js` entra por último no `app.js` e substitui funções de mesmo nome da v3.2: menu agrupado, barra inferior no celular, tela **Hoje**, erro dentro do formulário, endereço por tela, edição de cliente, tarefa, processo e contato do site, troca de senha.
-- **Importar planilha** (`importar.js`): colar do Google Planilhas ou CSV. Mostra o que é novo, o que já existe e o que fica de fora antes de gravar; não atualiza cadastro existente. Número CNJ com dígito errado é recusado.
+- **Hoje:** vencidos, dia e próximos sete dias, com o que mais pede atenção: intimações, honorários vencidos, processo sem próximo passo, cliente sem notícia e contato novo do site.
+- **Página do processo** (`processo-view.js`): tarefas, dados, memória e linha do tempo com intimações vinculadas, anotações, documentos, avisos, dinheiro e, a pedido, andamentos do CNJ. Anotação é documento do processo e não muda depois de salva. **Aplicar roteiro** cria as tarefas usuais do tipo de trabalho, com datas de organização interna, nunca prazo legal.
+- **Calendário** e **busca geral** (`agenda-view.js`): Ctrl+K ou `/` procura processo, cliente, tarefa, documento e tela.
+- **Telas refeitas** (`telas-view.js`): cliente, acordos, execuções, financeiro com baixa em um toque, documentos, relatórios, integrações e histórico em português. PDF, imagem e texto abrem no navegador; os outros tipos só baixam.
+- **Importar planilha** (`planilha.js`, `importar.js`): lê o Excel inteiro no próprio navegador, sem biblioteca, e também CSV ou texto colado. Acha as abas de processos, clientes, prazos e pendências, mostra o que entra, o que já existe, o que fica de fora e as colunas não usadas, e só grava depois de confirmado. Repetir não duplica e não atualiza cadastro existente. Número CNJ com dígito errado é recusado; data sem ano não é adivinhada; compromisso já passado não entra.
 - **Levar para a agenda:** arquivo `.ics` com os prazos futuros. É uma foto do momento, não sincroniza.
 - **Ver andamentos no CNJ** (`datajud.mjs`): o servidor envia ao DataJud só o número do processo e não grava a resposta. A chave é a pública, divulgada pelo CNJ em <https://datajud-wiki.cnj.jus.br/api-publica/acesso/>; se ela mudar, atualize o arquivo ou defina `CJ_DATAJUD_KEY`. A base pode atrasar: não serve para prazo. Testado com respostas simuladas; a primeira consulta real depende da publicação.
 

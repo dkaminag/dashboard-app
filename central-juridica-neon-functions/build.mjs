@@ -40,16 +40,17 @@ await replaceOnce(
   "  return { store: new PostgresStateStore(pool), backend: 'postgres', pool };"
 );
 
-// A v3.2 grava os contatos do site e os serve em /api/leads, mas o painel não tinha tela para eles.
-const app = path.join(work, 'runtime/public/app.js');
-await replaceOnce(
-  path.join(work, 'runtime/public/index.html'),
-  '          <button data-view="clients">Clientes</button>\n',
-  '          <button data-view="leads">Contatos do site</button>\n          <button data-view="clients">Clientes</button>\n'
-);
-await replaceOnce(app, "clients:'Clientes',tasks:", "leads:'Contatos do site',clients:'Clientes',tasks:");
-await replaceOnce(app, "if(view==='clients') return await renderClients();", "if(view==='leads') return await renderLeads(); if(view==='clients') return await renderClients();");
-await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, 'leads-view.js'), 'utf8'));
+// Página, tema e letra próprios. A v3.2 trazia uma letra que não vinha junto, e cada aparelho mostrava outra.
+const pub = path.join(work, 'runtime/public'), app = path.join(pub, 'app.js'), views = text => [...text.matchAll(/data-view="(\w+)"/g)].map(m => m[1]);
+const pageText = await fs.readFile(path.join(here, 'pagina.html'), 'utf8'), missing = views(await fs.readFile(path.join(pub, 'index.html'), 'utf8')).filter(v => !views(pageText).includes(v));
+if (missing.length) throw new Error(`PATCH_MISMATCH:menu:${missing}`);
+for (const [from, to] of [['pagina.html', 'index.html'], ['tema.css', 'styles.css'], ['fonte.woff2', 'fonte.woff2'], ['marca.svg', 'marca.svg']]) await fs.copyFile(path.join(here, from), path.join(pub, to));
+// A política de segurança da página bloqueia estilo embutido; o espaçamento está em tema.css.
+await fs.writeFile(app, (await fs.readFile(app, 'utf8')).replace(/ style="margin-top:1[48]px"/g, ''));
+// Um script só: a função declarada por último vale, e as telas daqui substituem as da v3.2.
+await replaceOnce(app, 'async function renderIntegrations(){', 'async function integrationTools(){');
+const SCREENS = ['djen-prazo.js', 'djen-view.js', 'debito.js', 'docx.js', 'atendimento-textos.js', 'atendimento-view.js', 'rotina.js', 'rotina-view.js', 'planilha.js', 'importar.js', 'casos.js', 'uso-view.js', 'processo-view.js', 'agenda-view.js', 'telas-view.js'];
+for (const file of SCREENS) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
 
 // Intimações do DJEN: servidor em djen.mjs, consulta e tela em djen-view.js.
 const server = path.join(work, 'runtime/src/server.mjs');
@@ -72,15 +73,6 @@ await replaceOnce(server, "  if (req.method === 'GET' && url.pathname === '/api/
   }
 
   if (req.method === 'GET' && url.pathname === '/api/evidence') {`);
-await replaceOnce(
-  path.join(work, 'runtime/public/index.html'),
-  '          <button data-view="tasks">Tarefas & Prazos</button>\n',
-  '          <button data-view="djen">Intimações</button>\n          <button data-view="tasks">Tarefas & Prazos</button>\n'
-);
-await replaceOnce(app, "clients:'Clientes',tasks:", "clients:'Clientes',djen:'Intimações',tasks:");
-await replaceOnce(app, "if(view==='dashboard') return await renderDashboard();", "if(view==='dashboard'){ await renderDashboard(); djenNotice(); return; } if(view==='djen') return await renderDjen();");
-for (const file of ['djen-prazo.js', 'djen-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
-
 // Atendimento: pasta do cliente, contrato e procuração, ata e atualização de débito. Sem tabela nova.
 await fs.copyFile(path.join(here, 'indices.mjs'), path.join(work, 'runtime/src/indices.mjs'));
 await replaceOnce(server, "import { createDjen } from './djen.mjs';", "import { createDjen } from './djen.mjs';\nimport { createIndices } from './indices.mjs';\nconst indices = createIndices();");
@@ -89,50 +81,28 @@ await replaceOnce(server, "  if (djen && req.method === 'GET' && url.pathname ==
     return json(res, 200, await indices(), requestId);
   }
   if (djen && req.method === 'GET' && url.pathname === '/api/djen') {`);
-await replaceOnce(
-  path.join(work, 'runtime/public/index.html'),
-  '          <button data-view="djen">Intimações</button>\n',
-  '          <button data-view="atendimento">Atendimento</button>\n          <button data-view="djen">Intimações</button>\n'
-);
-await replaceOnce(app, "djen:'Intimações',tasks:", "atendimento:'Atendimento',djen:'Intimações',tasks:");
-await replaceOnce(app, "if(view==='djen') return await renderDjen();", "if(view==='djen') return await renderDjen(); if(view==='atendimento') return await renderAtendimento();");
-for (const file of ['debito.js', 'docx.js', 'atendimento-textos.js', 'atendimento-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
-await fs.appendFile(path.join(work, 'runtime/public/styles.css'), '\n.check-line{display:flex;align-items:center;gap:10px;font-weight:500;margin-top:8px}.check-line input{width:auto}\n.app>*{min-width:0}\n');
+// Arquivos da tela: o navegador guarda e só baixa de novo quando mudam. As respostas de /api continuam sem cópia.
+await replaceOnce(server, "'.svg': 'image/svg+xml',", "'.svg': 'image/svg+xml', '.woff2': 'font/woff2',");
+await replaceOnce(server, `    const data = await fs.readFile(filePath);
+    securityHeaders(res);
+    res.statusCode = 200;
+`, `    const data = await fs.readFile(filePath);
+    securityHeaders(res);
+    const tag = \`"\${crypto.createHash('sha256').update(data).digest('hex').slice(0, 32)}"\`;
+    res.setHeader('ETag', tag);
+    res.setHeader('Cache-Control', filePath.endsWith('.woff2') ? 'public, max-age=2592000' : 'no-cache');
+    if (String(req.headers['if-none-match'] || '').replace(/^W\\//, '') === tag) { res.statusCode = 304; return res.end(); }
+    res.statusCode = 200;
+`);
+await replaceOnce(path.join(work, 'runtime/src/domain.mjs'), "['Trabalhista', 'Cível', 'Consumidor', 'Empresarial', 'Preventivo']", "['Trabalhista', 'Cível', 'Consumidor', 'Família e sucessões', 'Previdenciário', 'Empresarial', 'Criminal', 'Administrativo e tributário', 'Preventivo', 'Outra']");
 
-// Rotina: colar publicação, perícias, honorários vencidos e clientes sem notícia. Só tela, sobre as rotas que já existem.
-await replaceOnce(
-  path.join(work, 'runtime/public/index.html'),
-  '          <button data-view="djen">Intimações</button>\n',
-  '          <button data-view="rotina">Rotina</button>\n          <button data-view="djen">Intimações</button>\n'
-);
-await replaceOnce(app, "djen:'Intimações',tasks:", "rotina:'Rotina',djen:'Intimações',tasks:");
-await replaceOnce(app, "if(view==='djen') return await renderDjen();", "if(view==='djen') return await renderDjen(); if(view==='rotina') return await renderRotina();");
-for (const file of ['rotina.js', 'rotina-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
-await fs.appendFile(path.join(work, 'runtime/public/styles.css'), '\n[hidden]{display:none!important}.list-item .toolbar-actions{margin-top:10px}.deadline-months{display:flex;flex-wrap:wrap;gap:16px}.deadline-month{width:auto;min-width:0;border-collapse:collapse}.deadline-month caption{font-weight:700;text-align:left}.deadline-month th,.deadline-month td{padding:4px 7px;text-align:center;border:0}.deadline-month .day-start{outline:2px solid currentColor;outline-offset:-2px}.deadline-month .day-on{background:#dbe7f5;color:#12233a}.deadline-month .day-end{background:#12233a;color:#fff;font-weight:700}\n');
-
-// Uso: menu agrupado, tela Hoje, edição de cadastros, importação de planilha e andamentos do DataJud.
-const page = path.join(work, 'runtime/public/index.html');
-const item = (view, label, hidden = '') => `<button data-view="${view}"${hidden}>${label}</button>`;
-const nav = `<nav id="nav" aria-label="Menu">
-          ${item('dashboard', 'Hoje')}
-          <p class="nav-group">Prazos</p>${item('djen', 'Intimações')}${item('tasks', 'Tarefas e prazos')}
-          <p class="nav-group">Casos</p>${item('processes', 'Processos')}${item('clients', 'Clientes')}${item('atendimento', 'Atendimento')}${item('agreements', 'Acordos')}${item('executions', 'Execuções')}
-          <p class="nav-group">Escritório</p>${item('rotina', 'Rotina')}${item('finance', 'Financeiro')}${item('documents', 'Documentos')}${item('leads', 'Contatos do site')}
-          <details id="navMore"><summary>Mais</summary>${item('reports', 'Relatórios')}${item('preventive', 'Trabalhista preventivo')}${item('evidence', 'Evidências')}${item('integrations', 'Integrações e IA')}${item('audit', 'Auditoria')}${item('users', 'Usuários', ' class="hidden"')}</details>
-        </nav>`;
-const html = await fs.readFile(page, 'utf8');
-const views = text => [...text.matchAll(/data-view="(\w+)"/g)].map(m => m[1]).sort().join();
-const oldNav = /<nav id="nav">[\s\S]*?<\/nav>/.exec(html)?.[0];
-if (!oldNav || views(oldNav) !== views(nav)) throw new Error('PATCH_MISMATCH:menu');
-await fs.writeFile(page, html.replace(oldNav, () => nav));
-await replaceOnce(page, '<button id="logoutBtn" class="ghost">Sair</button>', '<div class="side-foot"><button id="ownPassword" class="ghost">Trocar minha senha</button><button id="logoutBtn" class="ghost">Sair</button></div>');
-await replaceOnce(page, '    <main>\n', '    <button id="menuShade" aria-label="Fechar menu" hidden></button>\n    <main>\n');
-await replaceOnce(page, '    </main>\n', '    </main>\n    <nav id="tabbar" aria-label="Atalhos"><button data-go="dashboard">Hoje</button><button data-go="djen">Intimações</button><button data-go="tasks">Tarefas</button><button data-go="processes">Processos</button><button id="menuOpen">Mais</button></nav>\n');
-const appText = await fs.readFile(app, 'utf8');
-// A política de segurança da página bloqueia estilo embutido; o espaçamento está em uso.css.
-await fs.writeFile(app, appText.replace(/ style="margin-top:1[48]px"/g, ''));
-for (const file of ['importar.js', 'uso-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
-await fs.appendFile(path.join(work, 'runtime/public/styles.css'), await fs.readFile(path.join(here, 'uso.css'), 'utf8'));
+// PDF, imagem e texto podem abrir no navegador. Os outros tipos continuam só para baixar.
+await replaceOnce(server, `    res.setHeader('Content-Type', document.mimeType);
+    res.setHeader('Content-Length', bytes.length);
+    res.setHeader('Content-Disposition', \`attachment;`, `    const inline = url.searchParams.get('ver') === '1' && /^(application\\/pdf|image\\/(png|jpeg)|text\\/plain)$/.test(document.mimeType);
+    res.setHeader('Content-Type', document.mimeType === 'text/plain' ? 'text/plain; charset=utf-8' : document.mimeType);
+    res.setHeader('Content-Length', bytes.length);
+    res.setHeader('Content-Disposition', \`\${inline ? 'inline' : 'attachment'};`);
 
 // Auditar processo respondia 500: a variável local "process" escondia process.env.
 await replaceOnce(server, `    const process = db.processes.find(p => p.id === auditMatch[1]);

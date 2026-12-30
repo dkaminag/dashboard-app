@@ -5,6 +5,8 @@ const CASE_FILES = {
   'Cível': ['RG e CPF', 'Comprovante de residência', 'Contrato', 'Comprovantes de pagamento', 'Notificações', 'Mensagens e e-mails', 'Lista de testemunhas'],
   'Empresarial': ['Contrato social', 'Cartão CNPJ', 'RG e CPF do representante', 'Contrato', 'Notas fiscais', 'Comprovantes de pagamento', 'Notificações', 'Mensagens e e-mails'],
   'Obra e construção': ['RG e CPF ou contrato social', 'Contrato da obra e aditivos', 'Projetos e revisões', 'ART ou RRT', 'Orçamento e cronograma', 'Medições e notas fiscais', 'Diário de obra', 'Fotos datadas', 'Notificações', 'Laudos'],
+  'Família e sucessões': ['RG e CPF', 'Comprovante de residência', 'Certidão de casamento ou de nascimento', 'Certidão de nascimento dos filhos', 'Comprovantes de renda', 'Comprovantes de gastos dos filhos', 'Documentos dos bens', 'Certidão de óbito, se for inventário', 'Mensagens e e-mails'],
+  'Previdenciário': ['RG e CPF', 'Comprovante de residência', 'CTPS', 'Extrato do CNIS', 'Carta de concessão ou de indeferimento', 'Processo administrativo do INSS', 'Laudos e exames', 'Receitas e atestados', 'PPP, se houver atividade especial'],
   'Todos os casos': ['Procuração assinada', 'Contrato de honorários assinado']
 };
 
@@ -14,6 +16,8 @@ const CASE_QUESTIONS = {
   'Cível': ['Relação com a outra parte', 'O que foi combinado e como está provado', 'O que foi descumprido e em que data', 'Tentativas de solução', 'Prejuízo e comprovantes'],
   'Empresarial': ['Quem representa a empresa e com que poderes', 'Contrato envolvido e valores', 'Descumprimento e data', 'Notificações enviadas ou recebidas', 'Impacto no negócio'],
   'Obra e construção': ['Papel do cliente na obra', 'Objeto, preço e prazo do contrato', 'Aditivos e serviços extras', 'Medições pagas e pendentes', 'Problema técnico e desde quando', 'Existe laudo ou diário de obra', 'Obra em andamento ou entregue, e em que data'],
+  'Família e sucessões': ['Estado civil, regime de bens e datas', 'Filhos, idades e com quem moram', 'Renda de cada um', 'Bens e dívidas', 'O que já foi combinado', 'Há urgência ou risco para alguém'],
+  'Previdenciário': ['Qual benefício e número do pedido', 'Datas do pedido e da resposta do INSS', 'Motivo da negativa', 'Histórico de trabalho e contribuições', 'Doença ou limitação e desde quando', 'Tratamentos e perícias já feitas'],
   'Todos os casos': ['Há prazo correndo, intimação ou audiência marcada', 'Já houve outro processo ou advogado no caso', 'O que o cliente espera conseguir']
 };
 

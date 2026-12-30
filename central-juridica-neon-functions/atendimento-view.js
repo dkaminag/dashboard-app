@@ -34,26 +34,6 @@ async function deliverDocx(processId, title, blocks) {
 
 const caseTypeSelect = area => `<select name="area" id="caseArea">${Object.keys(CASE_FILES).filter(k => k !== 'Todos os casos').map(k => `<option ${k === area ? 'selected' : ''}>${k}</option>`).join('')}</select>`;
 
-async function renderAtendimento(selected = state.caseProcess) {
-  await refreshCore();
-  const process = state.processes.find(p => p.id === selected) || state.processes[0] || null;
-  state.caseProcess = process?.id;
-  content.innerHTML = `<div class="toolbar"><label>Processo ou caso<select id="caseProcess">${state.processes.map(p => `<option value="${esc(p.id)}" ${p.id === process?.id ? 'selected' : ''}>${esc(p.title)} · ${esc(p.clientName || '')}</option>`).join('') || '<option value="">Nenhum cadastrado</option>'}</select></label></div>
-    <div class="grid stats">
-      <button class="secondary" id="caseInterview" ${process ? '' : 'disabled'}>Ata da primeira consulta</button>
-      <button class="secondary" id="caseContract" ${process ? '' : 'disabled'}>Contrato e procuração</button>
-      <button class="secondary" id="caseDebt">Atualizar débito</button>
-    </div>
-    <div class="panel" id="casePanel">${process ? '<p class="muted">Carregando a pasta…</p>' : '<p>Cadastre um cliente e um processo para montar a pasta. A atualização de débito já pode ser usada.</p>'}</div>`;
-  $('#caseProcess').onchange = e => renderAtendimento(e.target.value);
-  $('#caseDebt').onclick = () => openDebt(process);
-  if (!process) return;
-  const client = state.clients.find(c => c.id === process.clientId) || { name: process.clientName || '' };
-  $('#caseInterview').onclick = () => openInterview(process, client);
-  $('#caseContract').onclick = () => openContract(process, client);
-  await renderCaseFile(process, client);
-}
-
 async function renderCaseFile(process, client) {
   const { documents } = await api(`/api/documents?processId=${encodeURIComponent(process.id)}`);
   const saved = documents.filter(d => d.name === CASE_LIST_NAME).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
@@ -64,14 +44,13 @@ async function renderCaseFile(process, client) {
     items = (await response.text()).split('\n').slice(1).map(cleanItem).filter(Boolean);
   }
   if (state.caseProcess !== process.id || !$('#casePanel')) return;
-  const status = caseFileStatus(items, documents.filter(d => d.name !== CASE_LIST_NAME && !d.name.startsWith(EXAM_PREFIX)));
+  const status = caseFileStatus(items, documents.filter(d => d.name !== CASE_LIST_NAME && DOC_KIND(d.name) === 'file'));
   const write = canSaveDocuments(), message = missingMessage(client.name, status.missing), link = whatsappLink(client.phone, message);
-  const docLink = d => `<a class="action-link" href="/api/documents/${encodeURIComponent(d.id)}/content">${esc(d.name.replace(/^\[[^\]]+\] /, ''))}</a>`;
-  $('#casePanel').innerHTML = `<div class="toolbar"><h3>Pasta de ${esc(client.name)}</h3><span class="badge ${status.missing.length ? 'mid' : 'low'}">${items.length - status.missing.length} de ${items.length} recebidos</span></div>
-    <div class="list">${status.list.map((x, i) => `<div class="list-item"><strong>${esc(x.item)}</strong>${x.documents.length ? x.documents.map(docLink).join('<br>') : '<small>Falta</small>'}${write ? `<label>${x.documents.length ? 'Juntar outro arquivo' : 'Juntar arquivo'}<input type="file" class="case-file" data-index="${i}" accept=".pdf,.docx,.xlsx,.txt,.jpg,.jpeg,.png"></label>` : ''}</div>`).join('')}</div>
-    ${status.other.length ? `<h3>Outros documentos do processo</h3><p>${status.other.map(docLink).join('<br>')}</p>` : ''}
-    ${write ? '<p><button class="secondary" id="caseList">Ajustar a lista deste caso</button></p>' : ''}
-    ${status.missing.length ? `<h3>Mensagem pedindo só o que falta</h3><textarea id="caseMessage" rows="9">${esc(message)}</textarea><div class="toolbar-actions"><button class="primary" id="caseCopy">Copiar mensagem</button>${link ? '<button class="secondary" id="caseWhats">Abrir no WhatsApp</button>' : ''}</div>${link ? '' : '<p class="muted">Cadastre o telefone do cliente com DDD para abrir direto no WhatsApp.</p>'}` : '<p><strong>Pasta completa.</strong></p>'}`;
+  const docLink = d => `<a class="action-link" href="${docHref(d, canView(d))}" ${canView(d) ? 'target="_blank" rel="noopener noreferrer"' : ''}>${esc(d.name.replace(/^\[[^\]]+\] /, ''))}</a>`;
+  $('#casePanel').innerHTML = `<div class="toolbar"><h3>Pasta de ${esc(client.name)}</h3><div class="toolbar-actions"><span class="badge ${status.missing.length ? 'mid' : 'low'}">${items.length - status.missing.length} de ${items.length} recebidos</span>${write ? '<button class="secondary" id="caseList">Ajustar a lista</button>' : ''}</div></div>
+    <div>${status.list.map((x, i) => `<div class="doc-row ${x.documents.length ? '' : 'missing'}">${icon(x.documents.length ? 'check' : 'file')}<div>${esc(x.item)}${x.documents.length ? `<br>${x.documents.map(docLink).join('<br>')}` : ' <small>falta</small>'}</div>${write ? `<label class="secondary attach">${icon('clip')}${x.documents.length ? 'Juntar outro' : 'Juntar'}<input type="file" class="case-file" data-index="${i}" aria-label="Juntar ${esc(x.item)}" accept=".pdf,.docx,.xlsx,.txt,.jpg,.jpeg,.png"></label>` : ''}</div>`).join('')}</div>
+    ${status.other.length ? `<h4>Outros documentos do processo</h4><p>${status.other.map(docLink).join('<br>')}</p>` : ''}
+    ${status.missing.length ? `<h4>Mensagem pedindo só o que falta</h4><textarea id="caseMessage" rows="9">${esc(message)}</textarea><div class="toolbar-actions"><button class="primary" id="caseCopy">Copiar mensagem</button>${link ? '<button class="secondary" id="caseWhats">Abrir no WhatsApp</button>' : ''}</div>${link ? '' : '<p class="muted">Cadastre o telefone do cliente com DDD para abrir direto no WhatsApp.</p>'}` : '<p><strong>Pasta completa.</strong></p>'}`;
   $$('.case-file').forEach(input => { input.onchange = async () => {
     const file = input.files[0];
     if (!file) return;

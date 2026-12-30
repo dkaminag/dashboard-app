@@ -38,6 +38,7 @@ async function verify(base) {
   const get = async (route, options) => (await fetch(base + route, { ...options, signal: AbortSignal.timeout(30000) })).status;
   const checks = [
     ['tela inicial', await get('/'), 200],
+    ['visual e letra da página', Math.max(await get('/styles.css'), await get('/fonte.woff2')), 200],
     ['/api/health', await get('/api/health'), 200],
     ['/api/ready', await get('/api/ready'), 200],
     ['painel sem login', await get('/api/dashboard'), 401],

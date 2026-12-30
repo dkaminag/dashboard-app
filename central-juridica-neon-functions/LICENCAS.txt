@@ -1,0 +1,13 @@
+Itens de terceiros usados na página da Central Jurídica
+
+fonte.woff2
+  Source Sans 3, subconjunto latino, pacote @fontsource-variable/source-sans-3 6.0.1.
+  Copyright 2010-2024 Adobe (http://www.adobe.com/), com nome reservado "Source".
+  Licença SIL Open Font License 1.1: https://openfontlicense.org
+
+Ícones em pagina.html
+  Lucide 1.97.0, pacote lucide-static. Copyright (c) 2026 Lucide Icons and Contributors.
+  Licença ISC: https://lucide.dev/license
+
+marca.svg
+  Monograma do escritório Brito & Peovezan, a partir do logotipo do próprio site.
