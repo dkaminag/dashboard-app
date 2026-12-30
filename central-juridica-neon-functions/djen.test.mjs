@@ -166,9 +166,12 @@ test('empresa vigiada: só entra ligada e ativa, e a troca do nome recomeça a b
   assert.deepEqual([x.watchClientId, x.oab, x.reason], ['c1', '', 'Publicação localizada pelo nome Fictícia Comércio Ltda.']);
 });
 test('busca pelo nome: descarta outra parte e desconfia quando nada confere', async () => {
-  const mock = api([page(2, [named(1, 'FICTICIA COMERCIO - ME'), named(2, 'OUTRA EMPRESA SA')])]);
-  same((await djenCollect({ name: 'Fictícia Comércio Ltda.' }, '2026-12-08', '2026-12-14', mock.options)).map(i => i.id), [1]);
-  assert.deepEqual([mock.calls[0].get('nomeParte'), mock.calls[0].get('numeroOab')], ['Fictícia Comércio', null]);
+  const mock = api([page(2, [named(1, 'FICTICIA COMERCIO - ME'), named(2, 'FICTICIA OUTRA SA')]), page(2, [named(1, 'FICTICIA COMERCIO - ME'), named(4, 'FICTÍCIA COMÉRCIO')])]);
+  same((await djenCollect({ name: 'Fictícia Comércio Ltda.' }, '2026-12-08', '2026-12-14', mock.options)).map(i => i.id), [1, 4]);
+  assert.deepEqual([...mock.calls.map(c => c.get('nomeParte')), mock.calls[0].get('numeroOab')], ['Fictícia Comércio', 'Ficticia Comercio', null]);
+  // Só homônimo na semana é resposta válida e vazia; sem as partes, a publicação segue para conferência.
+  same(await djenCollect({ name: 'Alfa Teste' }, '2026-12-08', '2026-12-14', api([page(1, [named(5, 'ALFA OUTRA')])]).options), []);
+  same((await djenCollect({ name: 'Alfa Teste' }, '2026-12-08', '2026-12-14', api([page(2, [named(5, 'ALFA OUTRA'), row(6, { destinatarios: [] })])]).options)).map(i => i.id), [6]);
   await assert.rejects(djenCollect({ name: 'Fictícia Comércio' }, '2026-12-08', '2026-12-14', api([page(1, [named(2, 'OUTRA EMPRESA')])]).options), /não corresponde/);
 });
 test('empresa que falha não impede a OAB nem as outras empresas', async () => {

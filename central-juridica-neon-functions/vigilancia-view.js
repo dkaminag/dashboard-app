@@ -18,10 +18,10 @@ function openLaborCheck(id) {
     if (!result.confirmed && !$('#laborSure').checked) throw new Error('Confirme que a certidão é desta empresa.');
     await refreshCore();
     // Cada ação sem cadastro vira tarefa de hoje: fica à vista mesmo se ninguém cadastrar agora.
-    const today = todayIso(), jobs = result.missing.filter(n => !state.tasks.some(t => t.status !== 'Concluída' && t.title.includes(n)));
-    for (const n of jobs) await postOnce('/api/tasks', { title: `Ação trabalhista sem cadastro: ${n} (${c.name})`.slice(0, 220), priority: 'Crítica', dueDate: today }, keyOf);
+    const today = todayIso(), jobs = [...result.missing, ...result.wrong].filter(n => !state.tasks.some(t => t.status !== 'Concluída' && t.title.includes(n)));
+    for (const n of jobs) await postOnce('/api/tasks', { title: `${result.wrong.includes(n) ? 'Conferir número na certidão trabalhista' : 'Ação trabalhista sem cadastro'}: ${n} (${c.name})`.slice(0, 220), priority: 'Crítica', dueDate: today }, keyOf);
     await api(`/api/clients/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ laborCheckedAt: today }) });
-    toast(result.missing.length ? `${qty(result.missing.length, 'ação não cadastrada', 'ações não cadastradas')}. Veja as tarefas de hoje.` : 'Certidão conferida. Nada novo.'); await refreshView();
+    toast(result.missing.length + result.wrong.length ? `${qty(result.missing.length + result.wrong.length, 'número para conferir', 'números para conferir')}. Veja as tarefas de hoje.` : 'Certidão conferida. Nada novo.'); await refreshView();
   }, 'Registrar conferência');
   if ($('#laborCopy')) $('#laborCopy').onclick = act(async b => { await navigator.clipboard.writeText(c.cnpj); b.textContent = 'Copiado'; });
   $('#laborText').oninput = () => { result = null; $('#laborOut').innerHTML = ''; };

@@ -29,18 +29,29 @@ async function djenPage(params, { fetchFn, wait }, attempt = 0) {
 }
 
 // Devolve o período inteiro ou lança erro: consulta pela metade nunca conta como feita. A busca é por OAB ou por { name }.
-async function djenCollect(target, from, to, { fetchFn = fetch, wait = djenDelay } = {}) {
+async function djenCollect(target, from, to, options) {
+  if (!target?.name) return djenPages(target, from, to, options);
+  const found = new Map();
+  for (const [i, term] of searchNames(target.name).entries()) {
+    if (i) await (options?.wait || djenDelay)(DJEN_GAP_MS);
+    for (const x of await djenPages({ name: target.name, term }, from, to, options)) found.set(x.id, x);
+  }
+  return [...found.values()];
+}
+async function djenPages(target, from, to, { fetchFn = fetch, wait = djenDelay } = {}) {
   const name = target?.name || '', oab = name ? '' : target, label = name || `OAB ${oab}`, [, uf, number] = name ? [] : /^([A-Z]{2})(.+)$/.exec(oab);
-  const mine = x => (x.destinatarios || []).some(d => nameMatches(d?.nome, name));
+  const parties = x => (x.destinatarios || []).map(d => d?.nome).filter(Boolean);
+  // Publicação sem as partes não dá para descartar: segue para a advogada conferir.
+  const mine = x => !parties(x).length || parties(x).some(n => nameMatches(n, name));
   const items = [];
   let size = 100;
   for (let page = 1; ; page += 1) {
-    const body = await djenPage({ ...(name ? { nomeParte: searchName(name) } : { numeroOab: number, ufOab: uf }), dataDisponibilizacaoInicio: from, dataDisponibilizacaoFim: to, pagina: page, itensPorPagina: size }, { fetchFn, wait });
+    const body = await djenPage({ ...(name ? { nomeParte: target.term } : { numeroOab: number, ufOab: uf }), dataDisponibilizacaoInicio: from, dataDisponibilizacaoFim: to, pagina: page, itensPorPagina: size }, { fetchFn, wait });
     if (body.count > DJEN_MAX_ITEMS) throw new Error(`Mais de ${DJEN_MAX_ITEMS} publicações de ${label} em uma semana. Consulte no site do DJEN.`);
     // O DJEN ignora filtro desconhecido sem avisar: se nenhum advogado confere, a lista não é desta OAB.
     const lawyers = body.items.flatMap(x => (x.destinatarioadvogados || []).map(d => d.advogado || {}));
     const digits = v => String(v || '').replace(/\D/g, '').replace(/^0+/, '');
-    if (name && body.items.length && !body.items.some(mine)) throw new Error(`A resposta do DJEN não corresponde a ${name}. Confira a razão social no cadastro do cliente.`);
+    if (name && page === 1 && body.items.length && !body.items.some(x => !parties(x).length || parties(x).some(n => nameNear(n, name)))) throw new Error(`A resposta do DJEN não corresponde a ${name}. Confira a razão social no cadastro do cliente.`);
     if (!name && lawyers.length && !lawyers.some(a => digits(a.numero_oab) === digits(number) && String(a.uf_oab).toUpperCase() === uf)) throw new Error(`A resposta do DJEN não corresponde à OAB ${oab}.`);
     items.push(...body.items);
     if (items.length >= body.count) return (name ? items.filter(mine) : items).map(djenItem);
