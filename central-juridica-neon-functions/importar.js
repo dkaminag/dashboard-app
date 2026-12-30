@@ -151,6 +151,6 @@ function calendarFile(items, stamp = new Date()) {
   const fold = line => { const out = []; let part = '', size = 0; for (const ch of line) { const n = new TextEncoder().encode(ch).length; if (size + n > 73) { out.push(part); part = ' '; size = 1; } part += ch; size += n; } return [...out, part].join('\r\n'); };
   const day = v => v.replace(/-/g, ''), next = v => day(new Date(Date.parse(`${v}T00:00:00Z`) + 86400000).toISOString().slice(0, 10));
   const now = stamp.toISOString().replace(/[-:]|\.\d+/g, '');
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Brito e Peovezan//Central Juridica//PT', 'CALSCALE:GREGORIAN', ...items.flatMap(x => ['BEGIN:VEVENT', `UID:${x.id}@central-juridica`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${day(x.date)}`, `DTEND;VALUE=DATE:${next(x.date)}`, `SUMMARY:${text(x.title)}`, `DESCRIPTION:${text(x.note)}`, 'TRANSP:TRANSPARENT',
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Brito Peovezan//Central Juridica//PT', 'CALSCALE:GREGORIAN', ...items.flatMap(x => ['BEGIN:VEVENT', `UID:${x.id}@central-juridica`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${day(x.date)}`, `DTEND;VALUE=DATE:${next(x.date)}`, `SUMMARY:${text(x.title)}`, `DESCRIPTION:${text(x.note)}`, 'TRANSP:TRANSPARENT',
     ...['-P3D', '-P1D'].flatMap(t => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${text(x.title)}`, `TRIGGER:${t}`, 'END:VALARM']), 'END:VEVENT']), 'END:VCALENDAR', ''].map(fold).join('\r\n');
 }
