@@ -13,8 +13,12 @@ button:disabled{opacity:.5;cursor:not-allowed}.action-link,.link{min-height:40px
 .empty{padding:18px}.due-item{display:flex;gap:12px;justify-content:space-between;align-items:center}.list-item.due-item .toolbar-actions{margin-top:0;flex:0 0 auto}.panel .toolbar h3{margin:0}
 .grow{flex:1}.filter{width:auto}.search{max-width:360px}td small{display:inline-block;overflow-wrap:anywhere}
 .modal-error{margin:0;padding:0 24px}.modal-error:empty{display:none}.modal-content li{margin:4px 0}dialog{max-height:calc(100dvh - 24px)}
+.plain-list{list-style:none;margin:0;padding:0}.plain-list li{margin:0 0 4px}.flags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+details>summary{cursor:pointer;font-weight:700;padding:10px 0}#djenList{margin-top:14px}.djen-text{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px;overflow-wrap:anywhere}
+.modal-content .check-line{flex-wrap:wrap}.check-line .check-line{margin-top:0}.modal-content .check-line a{padding:10px 0;font-size:14px}#djenState{margin:0}#djenText{margin:12px 0}
 #tabbar,#menuShade{display:none}
 @media(max-width:900px){
+.plain-list a{display:inline-block;padding:9px 0}
 .app{display:block}.stats,.two-col,.detail-grid{grid-template-columns:minmax(0,1fr)}
 .sidebar{position:fixed;z-index:15;inset:0 auto 0 0;width:min(300px,86vw);height:100dvh;padding:20px 16px calc(20px + env(safe-area-inset-bottom));transform:translateX(-102%);visibility:hidden;transition:transform .2s,visibility .2s}
 .sidebar.open{transform:none;visibility:visible}.sidebar nav{display:grid;grid-template-columns:1fr;overflow:visible}.sidebar nav button{white-space:normal;min-height:44px}.sidebar>button{display:block}

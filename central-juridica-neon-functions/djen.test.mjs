@@ -5,13 +5,14 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { nextUntil, normalizeOab, validateItem, windowStart } from './.build/runtime/src/djen.mjs';
 
-const source = await fs.readFile(new URL('./djen-view.js', import.meta.url), 'utf8');
+const source = (await Promise.all(['djen-prazo.js', 'importar.js', 'rotina.js', 'djen-view.js'].map(f => fs.readFile(new URL(`./${f}`, import.meta.url), 'utf8')))).join('\n');
 function browser(api = async () => ({})) {
-  const context = vm.createContext({ URLSearchParams, AbortSignal, setTimeout, api, fetch: () => { throw new Error('rede real'); } });
-  vm.runInContext(`${source}\nglobalThis.out = { djenCollect, djenSync };`, context);
+  const context = vm.createContext({ URLSearchParams, AbortSignal, setTimeout, api, date: v => v.split('-').reverse().join('/'), fetch: () => { throw new Error('rede real'); } });
+  vm.runInContext(`${source}\nglobalThis.out = { djenCollect, djenSync, djenTexts, djenQueue, djenInfo, readPublication };`, context);
   return context.out;
 }
-const { djenCollect } = browser();
+const { djenCollect, djenTexts, djenQueue, djenInfo, readPublication } = browser();
+const same = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 const response = (status, body = {}) => ({ status, ok: status === 200, json: async () => body });
 const row = (id, over = {}) => ({ id, hash: `h${id}`, numero_processo: '00000012020998160000', data_disponibilizacao: '2026-12-10', siglaTribunal: 'TJPR', destinatarioadvogados: [{ advogado: { numero_oab: '099999', uf_oab: 'PR' } }], ...over });
 function api(replies) {
@@ -80,6 +81,69 @@ test('falha no meio não marca o período como consultado', async () => {
   const mock = api([page(0, []), response(403)]);
   await assert.rejects(djenSync(mock.options), /conexão do Brasil/);
   assert.deepEqual(sent.map(s => [s.from, s.to]), [['2026-12-10', '2026-12-16']]);
+});
+
+test('a consulta percorre todas as OABs e conta o andamento', async () => {
+  const sent = [], steps = [];
+  const { djenSync } = browser(async (route, options) => {
+    if (route === '/api/djen') return { today: '2026-12-23', oabs: [{ oab: 'PR99998', from: '2026-12-20' }, { oab: 'PR99999', from: '2026-12-10' }] };
+    sent.push(JSON.parse(options.body)); return { created: 2 };
+  });
+  const mock = api([page(0, []), page(0, []), page(0, [])]);
+  assert.equal(await djenSync({ ...mock.options, step: (i, n) => steps.push(`${i}/${n}`) }), 6);
+  same(sent.map(s => [s.oab, s.from, s.to]), [['PR99998', '2026-12-20', '2026-12-23'], ['PR99999', '2026-12-10', '2026-12-16'], ['PR99999', '2026-12-17', '2026-12-23']]);
+  same(steps, ['1/3', '2/3', '3/3']);
+});
+
+const pending = (id, number, availableOn, over = {}) => ({ id, number, availableOn, court: 'TJPR', organ: '3ª Vara Cível Fictícia', kind: 'Intimação', documentType: 'Intimação', status: 'Pendente', cancelled: false, ...over });
+const N = ['0000001-20.2099.8.16.0000', '0000002-05.2099.8.16.0000', '0000003-87.2099.5.09.0000', '0000004-72.2099.8.16.0000', '0000005-57.2099.8.16.0000', '0000006-42.2099.5.09.0000'];
+
+test('fila: um processo por linha, o mais antigo primeiro, com limite de referência', () => {
+  const queue = djenQueue([
+    pending('a', N[0], '2026-12-17'), pending('b', N[1], '2026-12-10', { documentType: 'Sentença' }), pending('c', N[0], '2026-12-02'), pending('d', N[2], '2026-12-01', { court: 'TRT9' }),
+    pending('e', N[3], '2026-12-04', { organ: '1º Juizado Especial Criminal Fictício' }), pending('f', N[4], '2026-12-18', { kind: 'Pauta de julgamento', documentType: 'Outros' }),
+    pending('g', N[5], '2026-12-02', { court: 'TRT9', kind: 'Lista de distribuição', documentType: 'Distribuição' }), pending('h', N[0], '2026-12-01', { status: 'Vinculado' })
+  ], [{ id: 'p1', number: N[1].replace(/\D/g, ''), title: 'Fictício' }], '2026-12-30');
+  same(queue.map(g => [g.number, g.items.map(x => x.id).join('')]), [[N[2], 'd'], [N[0], 'ca'], [N[5], 'g'], [N[3], 'e'], [N[1], 'b'], [N[4], 'f']]);
+  same(queue[0].limits, [{ days: 5, end: '2026-12-09' }, { days: 8, end: '2026-12-14' }]);
+  same(queue[1].limits, [{ days: 5, end: '2026-12-10' }, { days: 10, end: '2026-12-17' }, { days: 15, end: '2027-01-26' }]);
+  same(queue.map(g => g.late), [true, true, false, true, true, false]);
+  same([queue[2].limits, queue[5].limits, queue[3].limits], [[], [], []], 'lista, pauta e vara criminal não mostram limite');
+  same(queue[4].flags.map(f => f[0]), ['Prazo curto pode ter vencido', 'Sentença ou acórdão']);
+  assert.equal(queue[4].process.id, 'p1', 'processo cadastrado depois da consulta é reconhecido');
+  assert.equal(queue[1].process, null);
+});
+
+test('fila: cancelada não conta prazo', () => {
+  const [g] = djenQueue([pending('a', N[0], '2026-12-01', { cancelled: true }), pending('b', N[0], '2026-12-17')], [], '2026-12-30');
+  same([g.first, g.late, g.flags.map(f => f[0])], ['2026-12-17', false, ['Há cancelada']]);
+  const [only] = djenQueue([pending('a', N[0], '2026-12-01', { cancelled: true })], [], '2026-12-30');
+  same([only.first, only.late, only.limits], ['2026-12-01', false, []]);
+});
+
+test('lista vazia só é boa notícia depois da consulta', () => {
+  const oab = (until, checkedToday) => ({ oab: 'PR99999', until, checkedToday });
+  const info = (oabs, error) => djenInfo({ oabs }, error);
+  assert.equal(info([]).ok, false);
+  assert.match(info([oab(null, false)]).text, /Falta a primeira consulta de PR99999.*não quer dizer/);
+  assert.match(info([oab('2026-12-29', false)]).text, /Falta consultar hoje.*até 29\/12\/2026/);
+  assert.match(info([oab('2026-12-30', true)], 'Sem resposta.').text, /não terminou\. Sem resposta/);
+  assert.equal(info([oab('2026-12-30', true), oab(null, false)]).ok, false, 'uma OAB em dia não cobre a outra');
+  same(info([oab('2026-12-30', true)]), { ok: true, text: 'Consulta de hoje feita: PR99999.' });
+});
+
+test('texto da publicação: só o que tem o mesmo código da certidão', async () => {
+  const at = (id, day) => pending(id, N[0], day, { sourceReference: `https://comunicaapi.pje.jus.br/api/v1/comunicacao/h${id}/certidao` });
+  const mock = api([page(3, [{ hash: 'h1', texto: 'um', destinatarios: [{ nome: ' Beltrano  Fictício ', polo: 'P' }, { nome: '' }] }, { hash: 'outro', texto: 'alheio' }, { hash: 'h2', texto: 'dois', destinatarios: null }])]);
+  const texts = await djenTexts([at('1', '2026-12-10'), at('2', '2026-12-04'), at('3', '2026-12-11')], { ...mock.options, toText: v => v });
+  same([...texts], [['1', { text: 'um', parties: [{ name: 'Beltrano Fictício', side: 'P' }] }], ['2', { text: 'dois', parties: [] }]]);
+  same(['numeroProcesso', 'dataDisponibilizacaoInicio', 'dataDisponibilizacaoFim'].map(k => mock.calls[0].get(k)), [N[0].replace(/\D/g, ''), '2026-12-04', '2026-12-11']);
+});
+
+test('na revisão, número e data já conhecidos não viram aviso', () => {
+  const text = 'Intime-se para, no prazo de 15 dias, manifestar-se.';
+  assert.match(readPublication(text).notes.join(' '), /número de processo.*disponibilização/);
+  same([readPublication(text, true).notes, readPublication(text, true).days], [[], 15]);
 });
 
 test('prazo sugerido é igual ao do calculador do SAN em 300 casos', async () => {

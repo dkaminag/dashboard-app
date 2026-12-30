@@ -28,7 +28,7 @@ function showBaseLogin(message = '') {
   if (modal.open) modal.close();
   hideAccessView(); $('#appView').classList.add('hidden'); $('#loginView').classList.remove('hidden');
   $('#loginForm').reset(); content.innerHTML = '';
-  Object.assign(state, { session: null, clients: [], processes: [], tasks: [], documents: [], users: [] });
+  Object.assign(state, { session: null, clients: [], processes: [], tasks: [], documents: [], users: [], djenQueue: [], djenTexts: null, djenError: '' });
   $('#loginError').textContent = message; authFlow.username = ''; authFlow.password = '';
 }
 function showLogin() { history.replaceState(null, '', location.pathname); showBaseLogin(); }
@@ -133,17 +133,17 @@ async function renderDashboard() {
   const role = state.session?.role;
   const [, finance, leads] = await Promise.all([refreshCore(), role === 'assistant' ? null : api('/api/finance').catch(() => null), api('/api/leads').catch(() => null)]);
   const today = todayIso(), items = dueItems(), late = items.filter(x => x.date <= today), soon = items.filter(x => x.date > today && daysBetween(today, x.date) <= 7);
-  const overdue = finance ? overdueByClient(finance.entries, today) : [], fresh = (leads?.leads || []).filter(l => l.status === 'Novo').length, active = state.processes.filter(p => p.status !== 'Encerrado');
+  const overdue = finance ? overdueByClient(finance.entries, today) : [], fresh = (leads?.leads || []).filter(l => l.status === 'Novo' && !isTestLead(l)).length, active = state.processes.filter(p => p.status !== 'Encerrado');
   const row = (text, view, label) => `<div class="list-item due-item"><strong>${text}</strong><div class="toolbar-actions"><button class="secondary" data-go="${view}">${label}</button></div></div>`;
   const others = [overdue.length && row(`Honorários vencidos: ${money(overdue.reduce((s, g) => s + g.total, 0))} de ${overdue.length} cliente(s)`, 'rotina', 'Cobrar'), fresh && row(`${fresh} contato(s) novo(s) do site`, 'leads', 'Atender')].filter(Boolean).join('');
-  const start = !state.processes.length && canWrite() ? `<div class="panel"><h3>Comece por aqui</h3><p class="muted">Traga clientes e processos de uma vez pela planilha do escritório e depois cadastre a OAB em Intimações.</p><div class="quick"><button class="primary" id="startImport">Importar planilha</button><button class="secondary" data-go="djen">Cadastrar OAB</button></div></div>` : '';
+  const start = !state.processes.length && canWrite() ? `<div class="panel"><h3>Comece por aqui</h3><p class="muted">Traga clientes e processos de uma vez pela planilha do escritório. Os outros podem ser cadastrados enquanto você revisa as intimações.</p><div class="quick"><button class="primary" id="startImport">Importar planilha</button><button class="secondary" data-go="djen">Abrir intimações</button></div></div>` : '';
   content.innerHTML = `${start}${canWrite() ? `<div class="quick"><button class="primary" id="quickPub">Colar publicação</button><button class="secondary" id="quickTask">Nova tarefa</button><button class="secondary" id="quickProcess">Novo processo</button><button class="secondary" id="quickClient">Novo cliente</button></div>` : ''}
     <div class="panel"><h3>Vencidos e de hoje (${late.length})</h3><div class="list">${late.map(x => dueCard(x, today)).join('') || '<div class="empty">Nada vencido nem para hoje no que está cadastrado.</div>'}</div></div>
     <div class="panel"><div class="toolbar"><h3>Próximos 7 dias (${soon.length})</h3>${items.length ? '<button class="secondary" id="calendarFile">Levar prazos para a agenda</button>' : ''}</div><div class="list">${soon.map(x => dueCard(x, today)).join('') || '<div class="empty">Nenhum prazo cadastrado para os próximos dias.</div>'}</div></div>
     ${others ? `<div class="panel"><h3>Também pede atenção</h3><div class="list">${others}</div></div>` : ''}
     <p class="muted">${active.length} processo(s) ativo(s) · ${active.filter(p => ['Alto', 'Médio-alto'].includes(p.risk)).length} de risco elevado · ${state.tasks.filter(t => t.status !== 'Concluída').length} tarefa(s) aberta(s) · ${state.clients.filter(c => c.status !== 'Inativo').length} cliente(s) ativo(s)</p>`;
   bindProcessLinks(); bindTaskState();
-  if ($('#quickPub')) { $('#quickPub').onclick = openPublication; $('#quickTask').onclick = () => openTaskForm(); $('#quickProcess').onclick = openProcessForm; $('#quickClient').onclick = () => openClientForm(); }
+  if ($('#quickPub')) { $('#quickPub').onclick = openPublication; $('#quickTask').onclick = () => openTaskForm(); $('#quickProcess').onclick = () => openProcessForm(); $('#quickClient').onclick = () => openClientForm(); }
   if ($('#startImport')) $('#startImport').onclick = openImport;
   if ($('#calendarFile')) $('#calendarFile').onclick = () => downloadCalendar(items);
 }
@@ -220,17 +220,32 @@ async function renderProcesses() {
     bindProcessLinks();
   };
   $('#processSearch').oninput = draw; $('#processFilter').onchange = draw; draw();
-  if ($('#newProcess')) { $('#newProcess').onclick = openProcessForm; $('#importSheet').onclick = openImport; }
+  if ($('#newProcess')) { $('#newProcess').onclick = () => openProcessForm(); $('#importSheet').onclick = openImport; }
 }
 const processStatus = p => { const list = ['Ativo', 'Suspenso', 'Encerrado'], now = p?.status || 'Ativo'; return `<div class="form-grid"><label class="wide">Situação<select name="status">${(list.includes(now) ? list : [now, ...list]).map(s => `<option ${s === now ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label></div>`; };
 function checkNumber(fd) {
   const n = onlyDigits(fd.get('number'));
   if (n && !cnjCheck(n) && !confirm('O número não confere com o padrão do CNJ. Com ele errado, as intimações não se ligam ao processo. Salvar assim?')) throw new Error('Confira o número do processo.');
 }
-function openProcessForm() {
-  if (!state.clients.length) return openModal('Novo processo', '<p>Todo processo pertence a um cliente. Cadastre o cliente primeiro.</p><div class="quick"><button type="button" class="primary" id="firstClient">Novo cliente</button></div>', null, null, false), $('#firstClient').onclick = () => openClientForm(), undefined;
+function openProcessForm(preset = {}, { names = [], after } = {}) {
   const keyOf = onceKeys();
-  openModal('Novo processo', processFields(), async fd => { checkNumber(fd); await postOnce('/api/processes', Object.fromEntries(fd), keyOf); toast('Processo cadastrado.'); await refreshView(); }, 'Salvar processo');
+  openModal('Novo processo', processFields(preset), async fd => {
+    checkNumber(fd);
+    const { newClient, newType, ...row } = Object.fromEntries(fd), name = newClient.trim(), twin = state.processes.find(p => sameNumber(p.number, row.number));
+    if (twin && !confirm(`Já existe um processo com este número: "${twin.title}". Cadastrar outro?`)) throw new Error('Nada foi salvo.');
+    if (name) {
+      const known = state.clients.find(c => plain(c.name) === plain(name));
+      row.clientId = known ? known.id : (await postOnce('/api/clients', { name, type: newType, status: 'Ativo' }, keyOf)).client.id;
+    }
+    if (!row.clientId) throw new Error('Escolha o cliente ou escreva o nome do cliente novo.');
+    await postOnce('/api/processes', row, keyOf);
+    toast('Processo cadastrado.');
+    if (after) await after(); else await refreshView();
+  }, 'Salvar processo');
+  // Sem escolha automática: o primeiro da lista ia junto quando ninguém reparava.
+  const select = $('#modalForm [name=clientId]'), list = names.map(n => `<option value="${esc(n)}"></option>`).join('');
+  select.required = false; select.prepend(new Option('Escolha', '', true, true));
+  select.closest('label').insertAdjacentHTML('afterend', `<label>Ou cliente novo<input name="newClient" list="partyNames" maxlength="160" autocomplete="off" placeholder="${names.length ? 'Toque para ver as partes' : 'Nome'}"><datalist id="partyNames">${list}</datalist></label><label>Tipo do cliente novo<select name="newType"><option>Pessoa física</option><option>Empresa</option></select></label>`);
 }
 async function openProcess(id) {
   try {
@@ -289,9 +304,12 @@ function openTaskForm(t = null, processId = t?.processId || '') {
 }
 
 // ---------- Contatos do site ----------
+// ".invalid" é domínio reservado para teste (RFC 2606): nenhum cliente real escreve dele.
+const isTestLead = l => /\.invalid$/i.test(String(l.email || '').trim());
 async function renderLeads() {
-  const { leads } = await api('/api/leads');
-  content.innerHTML = `<div class="toolbar"><p class="muted">${leads.length} contato(s), do mais recente ao mais antigo.</p></div><div class="panel">${leads.length ? `<div class="table-wrap"><table><thead><tr><th>Recebido em</th><th>Nome</th><th>Contato</th><th>Área</th><th>Prazo</th><th>Situação</th><th></th></tr></thead><tbody>${leads.map(l => `<tr><td>${esc(new Date(l.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}</td><td><strong>${esc(l.name)}</strong><br><small>${esc(l.organization || l.profileType)}</small></td><td>${esc(l.phone || '—')}<br><small>${esc(l.email)}</small></td><td>${esc(l.area)}</td><td>${date(l.deadlineDate)}</td><td><span class="badge">${esc(l.status)}</span></td><td><button class="action-link lead-open" data-id="${esc(l.id)}">Abrir</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nenhum contato recebido. Eles chegam pelo formulário do site.</div>'}</div>`;
+  const { leads } = await api('/api/leads'), real = leads.filter(l => !isTestLead(l)), tests = leads.filter(isTestLead);
+  const table = list => `<div class="table-wrap"><table><thead><tr><th>Recebido em</th><th>Nome</th><th>Contato</th><th>Área</th><th>Prazo</th><th>Situação</th><th></th></tr></thead><tbody>${list.map(l => `<tr><td>${esc(new Date(l.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}</td><td><strong>${esc(l.name)}</strong><br><small>${esc(l.organization || l.profileType)}</small></td><td>${esc(l.phone || '—')}<br><small>${esc(l.email)}</small></td><td>${esc(l.area)}</td><td>${date(l.deadlineDate)}</td><td><span class="badge">${esc(l.status)}</span></td><td><button class="action-link lead-open" data-id="${esc(l.id)}">Abrir</button></td></tr>`).join('')}</tbody></table></div>`;
+  content.innerHTML = `<div class="toolbar"><p class="muted">${real.length} contato(s), do mais recente ao mais antigo.</p></div><div class="panel">${real.length ? table(real) : '<div class="empty">Nenhum contato recebido. Eles chegam pelo formulário do site.</div>'}</div>${tests.length ? `<details class="panel"><summary>Testes do sistema (${tests.length})</summary>${table(tests)}</details>` : ''}`;
   $$('.lead-open').forEach(b => { b.onclick = () => openLead(leads.find(l => l.id === b.dataset.id)); });
 }
 function openLead(l) {
