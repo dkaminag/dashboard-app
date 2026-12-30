@@ -44,13 +44,13 @@ await replaceOnce(
 const pub = path.join(work, 'runtime/public'), app = path.join(pub, 'app.js'), views = text => [...text.matchAll(/data-view="(\w+)"/g)].map(m => m[1]);
 const pageText = await fs.readFile(path.join(here, 'pagina.html'), 'utf8'), missing = views(await fs.readFile(path.join(pub, 'index.html'), 'utf8')).filter(v => !views(pageText).includes(v));
 if (missing.length) throw new Error(`PATCH_MISMATCH:menu:${missing}`);
-for (const [from, to] of [['pagina.html', 'index.html'], ['tema.css', 'styles.css'], ['fonte.woff2', 'fonte.woff2'], ['marca.svg', 'marca.svg'], ['logo.svg', 'logo.svg'], ['logo.png', 'logo.png']]) await fs.copyFile(path.join(here, from), path.join(pub, to));
+for (const [from, to] of [['pagina.html', 'index.html'], ['tema.css', 'styles.css'], ['fonte.woff2', 'fonte.woff2'], ['marca.svg', 'marca.svg'], ['logo.svg', 'logo.svg'], ['logo.png', 'logo.png'], ['app.webmanifest', 'app.webmanifest'], ['sw.js', 'sw.js'], ['icone-192.png', 'icone-192.png'], ['icone-512.png', 'icone-512.png'], ['icone-cheio-512.png', 'icone-cheio-512.png'], ['icone-apple.png', 'icone-apple.png']]) await fs.copyFile(path.join(here, from), path.join(pub, to));
 // A política de segurança da página bloqueia estilo embutido; o espaçamento está em tema.css.
 await fs.writeFile(app, (await fs.readFile(app, 'utf8')).replace(/ style="margin-top:1[48]px"/g, ''));
 // Um script só: a função declarada por último vale, e as telas daqui substituem as da v3.2.
 await replaceOnce(app, 'async function renderIntegrations(){', 'async function integrationTools(){');
-const SCREENS = ['djen-prazo.js', 'djen-view.js', 'debito.js', 'docx.js', 'atendimento-textos.js', 'atendimento-view.js', 'rotina.js', 'rotina-view.js', 'planilha.js', 'importar.js', 'casos.js', 'uso-view.js', 'processo-view.js', 'agenda-view.js', 'telas-view.js'];
-for (const file of SCREENS) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
+const SCREENS = ['djen-prazo.js', 'djen-view.js', 'debito.js', 'docx.js', 'atendimento-textos.js', 'atendimento-view.js', 'rotina.js', 'rotina-view.js', 'planilha.js', 'importar.js', 'cnpj.mjs', 'casos.js', 'vigilancia.js', 'uso-view.js', 'processo-view.js', 'agenda-view.js', 'telas-view.js', 'vigilancia-view.js', 'app-view.js'];
+for (const file of SCREENS) await fs.appendFile(app, '\n' + (await fs.readFile(path.join(here, file), 'utf8')).replace(/^export /gm, ''));
 
 // Intimações do DJEN: servidor em djen.mjs, consulta e tela em djen-view.js.
 const server = path.join(work, 'runtime/src/server.mjs');
@@ -60,7 +60,7 @@ await replaceOnce(server, "const backupKeyring = loadBackupKeyring();\n", "const
 await replaceOnce(server, "connect-src 'self';", "connect-src 'self' https://comunicaapi.pje.jus.br;");
 await replaceOnce(server, "  if (req.method === 'GET' && url.pathname === '/api/evidence') {", `  if (djen && req.method === 'GET' && url.pathname === '/api/djen') {
     requirePermission(session, 'evidence:read');
-    return json(res, 200, await djen.status(), requestId);
+    return json(res, 200, await djen.status({ clients: await store.listClients() }), requestId);
   }
   if (djen && req.method === 'PUT' && url.pathname === '/api/djen/oabs') {
     requirePermission(session, 'evidence:review');
@@ -69,7 +69,7 @@ await replaceOnce(server, "  if (req.method === 'GET' && url.pathname === '/api/
   if (djen && req.method === 'POST' && url.pathname === '/api/djen/import') {
     requirePermission(session, 'evidence:ingest');
     const body = await readBody(req, 2 * 1024 * 1024);
-    return json(res, 200, await djen.importPeriod(body, { user: session.user, requestId, processes: await store.listProcesses() }), requestId);
+    return json(res, 200, await djen.importPeriod(body, { user: session.user, requestId, processes: await store.listProcesses(), clients: await store.listClients() }), requestId);
   }
 
   if (req.method === 'GET' && url.pathname === '/api/evidence') {`);
@@ -82,7 +82,7 @@ await replaceOnce(server, "  if (djen && req.method === 'GET' && url.pathname ==
   }
   if (djen && req.method === 'GET' && url.pathname === '/api/djen') {`);
 // Arquivos da tela: o navegador guarda e só baixa de novo quando mudam. As respostas de /api continuam sem cópia.
-await replaceOnce(server, "'.svg': 'image/svg+xml',", "'.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png',");
+await replaceOnce(server, "'.svg': 'image/svg+xml',", "'.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json',");
 await replaceOnce(server, `    const data = await fs.readFile(filePath);
     securityHeaders(res);
     res.statusCode = 200;
@@ -95,6 +95,18 @@ await replaceOnce(server, `    const data = await fs.readFile(filePath);
     res.statusCode = 200;
 `);
 await replaceOnce(path.join(work, 'runtime/src/domain.mjs'), "['Trabalhista', 'Cível', 'Consumidor', 'Empresarial', 'Preventivo']", "['Trabalhista', 'Cível', 'Consumidor', 'Família e sucessões', 'Previdenciário', 'Empresarial', 'Criminal', 'Administrativo e tributário', 'Preventivo', 'Outra']");
+
+// Cliente com CNPJ, razão social, vigilância e data da última certidão trabalhista. Campos novos no registro que já existe.
+await fs.copyFile(path.join(here, 'cnpj.mjs'), path.join(work, 'runtime/src/cnpj.mjs'));
+await fs.writeFile(path.join(work, 'runtime/src/domain.mjs'), `import { cnpjFormat, cnpjValid } from './cnpj.mjs';\n${await fs.readFile(path.join(work, 'runtime/src/domain.mjs'), 'utf8')}`);
+await replaceOnce(path.join(work, 'runtime/src/domain.mjs'), "  if (name.length < 2) return { ok: false, error: 'Nome do cliente é obrigatório.' };\n", `  if (name.length < 2) return { ok: false, error: 'Nome do cliente é obrigatório.' };
+  if (input.cnpj && !cnpjValid(input.cnpj)) return { ok: false, error: 'CNPJ inválido. Confira os números.' };
+  const watch = input.watch === true, legalName = normalizeText(input.legalName, 160);
+  if (watch && (legalName || name).length < 4) return { ok: false, error: 'Para vigiar, escreva a razão social completa.' };
+`);
+await replaceOnce(path.join(work, 'runtime/src/domain.mjs'), "      type: normalizeText(input.type, 80) || 'Empresa',\n", `      type: normalizeText(input.type, 80) || 'Empresa',
+      cnpj: input.cnpj ? cnpjFormat(input.cnpj) : '', legalName, watch, laborCheckedAt: input.laborCheckedAt ? normalizeDate(input.laborCheckedAt) : null,
+`);
 
 // PDF, imagem e texto podem abrir no navegador. Os outros tipos continuam só para baixar.
 await replaceOnce(server, `    res.setHeader('Content-Type', document.mimeType);

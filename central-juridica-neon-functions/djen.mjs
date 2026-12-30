@@ -1,4 +1,4 @@
-// Intimações do DJEN por OAB. O CNJ recusa acesso de fora do Brasil e esta função roda nos EUA: quem consulta é o
+// Intimações do DJEN por OAB e pelo nome das empresas vigiadas. O CNJ recusa acesso de fora do Brasil e esta função roda nos EUA: quem consulta é o
 // navegador do advogado (djen-view.js). Aqui só entram metadados, que viram evidência pendente de revisão humana.
 import crypto from 'node:crypto';
 import { metadataFingerprint } from './external-evidence.mjs';
@@ -29,11 +29,19 @@ export function normalizeOab(value) {
   return `${m[1]}${number}${m[3] ? `-${m[3]}` : ''}`;
 }
 
+// Empresa vigiada: cliente ativo com a opção ligada. O período consultado fica na mesma tabela das OABs, em linha
+// inativa. A chave leva o nome: se a razão social mudar, a busca recomeça dos últimos 30 dias.
+export function watchList(clients = []) {
+  return clients.filter(c => c.watch === true && c.status !== 'Inativo' && watchName(c).length >= 4)
+    .map(c => ({ clientId: c.id, name: watchName(c), key: `NOME:${crypto.createHash('sha256').update(`${c.id}|${watchName(c).toUpperCase()}`).digest('hex').slice(0, 40)}` }));
+}
+const watchName = c => clean(c.legalName || c.name, 160);
+
 export function windowStart(until, today) {
   return until ? addDays(until, -OVERLAP_DAYS) : addDays(today, 1 - FIRST_DAYS);
 }
 
-export function validateItem(input, { oab, from, to, now, processByNumber = new Map() }) {
+export function validateItem(input, { oab, watch = null, from, to, now, processByNumber = new Map() }) {
   const id = String(input?.id ?? '');
   const day = input?.date;
   if (!/^\d{1,15}$/.test(id)) throw fail('Comunicação sem identificador do DJEN.');
@@ -51,8 +59,8 @@ export function validateItem(input, { oab, from, to, now, processByNumber = new 
     occurredAt: new Date(`${day}T12:00:00-03:00`).toISOString(),
     proposedProcessId: (digits.length === 20 && processByNumber.get(digits)) || null,
     sourceReference: hash ? `https://comunicaapi.pje.jus.br/api/v1/comunicacao/${hash}/certidao` : null,
-    reason: `Publicação localizada pela OAB ${oab}.`,
-    number, court, organ, documentType: document, availableOn: day, oab, cancelled: input.cancelled === true,
+    reason: watch ? `Publicação localizada pelo nome ${watch.name}.` : `Publicação localizada pela OAB ${oab}.`,
+    number, court, organ, documentType: document, availableOn: day, oab: watch ? '' : oab, watchClientId: watch?.clientId || null, cancelled: input.cancelled === true,
     status: 'Pendente', processId: null, reviewNote: null, reviewedAt: null, reviewedBy: null,
     ingestedAt: now, createdAt: now, updatedAt: now
   };
@@ -61,7 +69,7 @@ export function validateItem(input, { oab, from, to, now, processByNumber = new 
 }
 
 export function validateImport(body, { today }) {
-  const oab = normalizeOab(body?.oab);
+  const oab = body?.watch ? '' : normalizeOab(body?.oab);
   const { from, to, items } = body;
   if (!validDay(from) || !validDay(to) || from > to || to > today) throw fail('Período da consulta inválido.');
   if (!Array.isArray(items) || items.length > MAX_ITEMS) throw fail(`Envie até ${MAX_ITEMS} comunicações por período.`);
@@ -106,14 +114,15 @@ export function createDjen({ pool, auditKeyring, timeZone = 'America/Sao_Paulo' 
   )).rows.map(r => ({ oab: r.oab, until: r.until, lastRunAt: r.last_run_at, from: windowStart(r.until, today), checkedToday: Boolean(r.until && r.until >= today) }));
 
   return {
-    async status() {
+    async status({ clients = [] } = {}) {
       await prepare();
       const today = localDay(new Date(), timeZone);
       // Se passar do limite, ficam de fora as mais novas: a pendente mais antiga é a que pode estar vencendo.
       const { rows } = await pool.query("SELECT payload FROM central_juridica_external_evidence WHERE provider=$1 ORDER BY (status='Pendente') DESC, CASE WHEN status='Pendente' THEN occurred_at END, occurred_at DESC, evidence_id LIMIT 500", [PROVIDER]);
       const { rows: [{ pending }] } = await pool.query("SELECT count(*)::int AS pending FROM central_juridica_external_evidence WHERE provider=$1 AND status='Pendente'", [PROVIDER]);
-      const fields = ['id', 'kind', 'number', 'court', 'organ', 'documentType', 'availableOn', 'oab', 'cancelled', 'status', 'processId', 'proposedProcessId', 'reviewNote', 'sourceReference'];
-      return { today, oabs: await listOabs(pool, today), pending, items: rows.map(r => Object.fromEntries(fields.map(f => [f, r.payload[f] ?? null]))) };
+      const fields = ['id', 'kind', 'number', 'court', 'organ', 'documentType', 'availableOn', 'oab', 'watchClientId', 'cancelled', 'status', 'processId', 'proposedProcessId', 'reviewNote', 'sourceReference'];
+      const watches = watchList(clients), runs = new Map((await pool.query("SELECT oab, to_char(until,'YYYY-MM-DD') AS until FROM central_juridica_djen_oabs WHERE oab=ANY($1)", [watches.map(w => w.key)])).rows.map(r => [r.oab, r.until]));
+      return { today, oabs: await listOabs(pool, today), watches: watches.map(({ key, ...w }) => { const until = runs.get(key) || null; return { ...w, until, from: windowStart(until, today), checkedToday: Boolean(until && until >= today) }; }), pending, items: rows.map(r => Object.fromEntries(fields.map(f => [f, r.payload[f] ?? null]))) };
     },
 
     async setOabs(body, { user, requestId }) {
@@ -129,22 +138,26 @@ export function createDjen({ pool, auditKeyring, timeZone = 'America/Sao_Paulo' 
       });
     },
 
-    async importPeriod(body, { user, requestId, processes }) {
+    async importPeriod(body, { user, requestId, processes, clients = [] }) {
       await prepare();
       const now = new Date();
       const today = localDay(now, timeZone);
       const { oab, from, to, items } = validateImport(body, { today });
+      const watch = body.watch ? watchList(clients).find(w => w.clientId === body.watch) : null;
+      if (body.watch && !watch) throw fail('Esta empresa não está marcada para vigilância.', 409);
+      const key = watch ? watch.key : oab;
       const processByNumber = new Map(processes.map(p => [String(p.number || '').replace(/\D/g, ''), p.id]));
-      const valid = [...new Map(items.map(i => validateItem(i, { oab, from, to, now: now.toISOString(), processByNumber })).map(i => [i.externalId, i])).values()];
+      const valid = [...new Map(items.map(i => validateItem(i, { oab, watch, from, to, now: now.toISOString(), processByNumber })).map(i => [i.externalId, i])).values()];
       return transaction(async client => {
-        const { rows } = await client.query("SELECT to_char(until,'YYYY-MM-DD') AS until FROM central_juridica_djen_oabs WHERE oab=$1 AND active FOR UPDATE", [oab]);
+        if (watch) await client.query('INSERT INTO central_juridica_djen_oabs(oab,active) VALUES($1,FALSE) ON CONFLICT(oab) DO NOTHING', [key]);
+        const { rows } = await client.query("SELECT to_char(until,'YYYY-MM-DD') AS until FROM central_juridica_djen_oabs WHERE oab=$1 AND (active OR $2) FOR UPDATE", [key, Boolean(watch)]);
         if (!rows.length) throw fail('Esta OAB não está cadastrada para consulta.', 409);
         const until = nextUntil(rows[0].until, from, to, today);
         const known = new Set((await client.query('SELECT external_id FROM central_juridica_external_evidence WHERE provider=$1 AND external_id=ANY($2)', [PROVIDER, valid.map(i => i.externalId)])).rows.map(r => r.external_id));
         const fresh = valid.filter(i => !known.has(i.externalId));
         for (const item of fresh) await insertExternalEvidence(client, { ...item, createdBy: user.id });
-        await client.query('UPDATE central_juridica_djen_oabs SET until=$2::date, last_run_at=$3 WHERE oab=$1', [oab, until, now]);
-        await audit(client, { action: 'DJEN_PERIOD_IMPORTED', entityId: oab, detail: { from, to, received: valid.length, created: fresh.length, contentStored: false }, user, requestId, now: now.toISOString() });
+        await client.query('UPDATE central_juridica_djen_oabs SET until=$2::date, last_run_at=$3 WHERE oab=$1', [key, until, now]);
+        await audit(client, { action: 'DJEN_PERIOD_IMPORTED', entityId: watch ? watch.clientId : oab, detail: { ...(watch ? { name: watch.name } : {}), from, to, received: valid.length, created: fresh.length, contentStored: false }, user, requestId, now: now.toISOString() });
         return { created: fresh.length, received: valid.length, until };
       });
     }

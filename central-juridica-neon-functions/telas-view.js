@@ -12,11 +12,12 @@ async function openClient(id) {
   if (!c) return;
   const entries = canSee('finance') ? (await api('/api/finance')).entries.filter(e => e.clientId === id && e.direction === 'Receita' && e.status !== 'Cancelado' && !settled(e)) : [];
   const today = todayIso(), late = entries.filter(e => e.dueDate && e.dueDate < today), cases = state.processes.filter(p => p.clientId === id), steps = nextSteps(cases, state.tasks), whats = whatsappLink(c.phone, `Olá, ${c.name}.`);
-  const facts = [['Tipo', c.type], ['Contato', c.contact], ['Telefone', c.phone], ['E-mail', c.email], ['Situação', c.status], ['A receber', entries.length ? `${money(sumOf(entries))}${late.length ? `, sendo ${money(sumOf(late))} vencido` : ''}` : '']].filter(x => x[1]);
+  const facts = [['Razão social', c.legalName], ['CNPJ', c.cnpj], ['Vigilância', c.watch ? `Ligada. Certidão trabalhista: ${c.laborCheckedAt ? `conferida em ${date(c.laborCheckedAt)}` : 'nunca conferida'}` : ''], ['Tipo', c.type], ['Contato', c.contact], ['Telefone', c.phone], ['E-mail', c.email], ['Situação', c.status], ['A receber', entries.length ? `${money(sumOf(entries))}${late.length ? `, sendo ${money(sumOf(late))} vencido` : ''}` : '']].filter(x => x[1]);
   openModal(c.name, `<dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    <div class="quick">${whats ? `<a class="secondary button" href="${esc(whats)}" target="_blank" rel="noopener noreferrer">Abrir no WhatsApp</a>` : ''}${canWrite() ? '<button type="button" class="secondary" id="clientCase">Novo processo</button><button type="button" class="secondary" id="clientEdit">Editar cliente</button>' : ''}</div>
+    <div class="quick">${whats ? `<a class="secondary button" href="${esc(whats)}" target="_blank" rel="noopener noreferrer">Abrir no WhatsApp</a>` : ''}${canWrite() ? '<button type="button" class="secondary" id="clientCase">Novo processo</button><button type="button" class="secondary" id="clientEdit">Editar cliente</button>' : ''}${canWrite() && c.cnpj ? '<button type="button" class="secondary" id="clientLabor">Conferir ações trabalhistas</button>' : ''}</div>
     <h4>Processos</h4><div class="list">${cases.map(p => `<div class="list-item toolbar"><div><strong>${esc(p.title)}</strong><br><small>${esc(p.status === 'Encerrado' ? 'Encerrado' : steps.get(p.id) ? `Próximo passo: ${steps.get(p.id).title}${steps.get(p.id).date ? `, ${date(steps.get(p.id).date)}` : ''}` : 'Sem próximo passo')}</small></div><button type="button" class="action-link process-open" data-id="${esc(p.id)}">Abrir processo</button></div>`).join('') || '<div class="empty">Nenhum processo deste cliente.</div>'}</div>`, null, null, false);
   bindProcessLinks();
+  if ($('#clientLabor')) $('#clientLabor').onclick = () => openLaborCheck(id);
   if ($('#clientCase')) { $('#clientCase').onclick = () => openProcessForm({ clientId: id }); $('#clientEdit').onclick = () => openClientForm(c); }
 }
 
@@ -122,11 +123,13 @@ async function renderReports() {
 // ---------- Integrações ----------
 async function renderIntegrations() {
   const quiet = path => api(path).catch(error => { if (error.handled) throw error; return null; });
-  const [status, djen, leads] = await Promise.all([api('/api/integrations/status'), quiet('/api/djen'), quiet('/api/leads')]);
+  const [status, djen, leads] = await Promise.all([api('/api/integrations/status'), quiet('/api/djen'), quiet('/api/leads'), refreshCore()]);
   const last = (leads?.leads || []).filter(l => !isTestLead(l)).map(l => l.createdAt).sort().at(-1), info = djen ? djenInfo(djen, state.djenError) : { ok: false, text: 'Não consegui ler a situação da consulta.' };
   const on = ['Funcionando', 'low'], file = ['Por arquivo', 'mid'], off = ['Desligado', ''], tools = djenCan('admin', 'lawyer') && (status.google.configured || status.openai.configured);
   const rows = [
     ['bell', 'Intimações dos tribunais (DJEN)', info.ok ? on : ['Pendente', 'high'], `${info.text} A consulta sai deste navegador e só funciona no Brasil.`, 'djen', 'Abrir Intimações'],
+    ['shield', 'Empresas vigiadas', state.clients.some(c => c.watch) ? on : ['Nenhuma marcada', 'mid'], 'Marque "Vigiar esta empresa" no cadastro do cliente. A Central procura o nome no DJEN e lembra da certidão trabalhista semanal.', 'clients', 'Abrir Clientes'],
+    ['phone', 'Aplicativo no celular', ['Disponível', 'low'], 'A Central instala na tela inicial do Android e do iPhone, sem loja.', 'app', 'Como instalar'],
     ['refresh', 'Andamentos do CNJ (DataJud)', ['Sob demanda', 'low'], 'Na página do processo, "Ver andamentos no CNJ". Só o número do processo sai daqui. A base pode atrasar e não serve para contar prazo.', 'processes', 'Abrir Processos'],
     ['upload', 'Planilha do escritório', file, 'Leva clientes, processos, audiências e pendências para a Central. Repetir não duplica.', 'import', 'Importar planilha'],
     ['calendar', 'Agenda do celular ou do Google', file, 'No Calendário, "Levar para a agenda" baixa os prazos futuros. Quando os prazos mudarem, baixe de novo.', 'calendar', 'Abrir Calendário'],
@@ -136,7 +139,8 @@ async function renderIntegrations() {
     ['link', 'Gmail, Agenda e Drive do Google', status.google.configured ? on : off, status.google.configured ? 'Leitura de assunto, remetente e data. O conteúdo não é guardado.' : 'Exige criar um acesso na conta Google do escritório e publicar de novo. Nada depende disso para usar a Central.', '', ''],
     ['note', 'Rascunhos por inteligência artificial', status.openai.configured ? on : off, status.openai.configured ? 'Todo rascunho precisa de revisão da advogada e não é salvo sozinho.' : 'Tem custo por uso e envia dados do caso para fora do escritório. Fica desligado até alguém decidir o contrário.', '', '']
   ];
-  content.innerHTML = `<div class="panel"><div class="list">${rows.map(([i, name, [label, tone], text, view, action]) => `<div class="list-item link-row">${icon(i === 'link' ? 'plug' : i)}<div><strong>${name}</strong> <span class="badge ${tone}">${label}</span><p class="muted">${esc(text)}</p></div>${view && (view !== 'import' || canWrite()) ? `<button class="action-link" ${view === 'import' ? 'id="linkImport"' : `data-go="${view}"`}>${action}</button>` : ''}</div>`).join('')}</div>${tools ? '<p><button class="secondary" id="linkTools">Abrir ferramentas do Google e de IA</button></p>' : ''}</div>`;
+  content.innerHTML = `<div class="panel"><div class="list">${rows.map(([i, name, [label, tone], text, view, action]) => `<div class="list-item link-row">${icon(i === 'link' ? 'plug' : i)}<div><strong>${name}</strong> <span class="badge ${tone}">${label}</span><p class="muted">${esc(text)}</p></div>${view && (view !== 'import' || canWrite()) ? `<button class="action-link" ${view === 'app' ? 'id="linkApp"' : view === 'import' ? 'id="linkImport"' : `data-go="${view}"`}>${action}</button>` : ''}</div>`).join('')}</div>${tools ? '<p><button class="secondary" id="linkTools">Abrir ferramentas do Google e de IA</button></p>' : ''}</div>`;
+  $('#linkApp').onclick = openInstall;
   if ($('#linkImport')) $('#linkImport').onclick = act(async () => { await refreshCore(); openImport(); });
   if (tools) $('#linkTools').onclick = act(integrationTools);
 }
@@ -146,7 +150,7 @@ const AUDIT_ENTITIES = { client: 'cliente', process: 'processo', task: 'tarefa',
 const AUDIT_ACTIONS = { LOGIN: 'Entrou na Central', LOGOUT: 'Saiu da Central', PASSWORD_CHANGED: 'Trocou a própria senha', PASSWORD_RESET_BY_ADMIN: 'Trocou a senha de outro usuário', SESSIONS_REVOKED_BY_ADMIN: 'Desconectou outro usuário', BOOTSTRAP_ADMIN: 'Criou o primeiro usuário', MFA_SETUP_STARTED: 'Começou a ativar a verificação em duas etapas', MFA_ENABLED: 'Ativou a verificação em duas etapas', MFA_DISABLED: 'Desativou a verificação em duas etapas', MFA_RECOVERY_CODE_USED: 'Entrou com código de recuperação', MFA_RECOVERY_CODES_REGENERATED: 'Gerou novos códigos de recuperação', EVIDENCE_METADATA_INGESTED: 'Registrou uma evidência', EVIDENCE_LINKED: 'Vinculou intimação ao processo', EVIDENCE_DISMISSED: 'Arquivou intimação sem vínculo', DJEN_OABS_UPDATED: 'Mudou as OABs consultadas', AUDIT_LOCAL: 'Conferiu o cadastro do processo', AI_DRAFT_GENERATED: 'Gerou rascunho por IA', GOOGLE_READ_SNAPSHOT: 'Leu dados do Google', DAILY_BRIEF_GOOGLE_READ: 'Montou o resumo com o Google', QA_SYNTHETIC_USER_CREATED: 'Criou o usuário de teste', QA_SYNTHETIC_CREDENTIAL_SYNCED: 'Atualizou o usuário de teste', QA_SYNTHETIC_USER_DISABLED: 'Desativou o usuário de teste' };
 function auditText(x, names = {}) {
   const d = x.detail || {}, what = AUDIT_ENTITIES[x.entity] || x.entity, name = names[x.entityId] || d.title || d.name || '';
-  if (x.action === 'DJEN_PERIOD_IMPORTED') return `Consultou o DJEN pela OAB ${x.entityId}, de ${date(d.from)} a ${date(d.to)}: ${qty(d.received, 'publicação', 'publicações')}, ${qty(d.created, 'nova')}`;
+  if (x.action === 'DJEN_PERIOD_IMPORTED') return `Consultou o DJEN ${d.name ? `pelo nome ${d.name}` : `pela OAB ${x.entityId}`}, de ${date(d.from)} a ${date(d.to)}: ${qty(d.received, 'publicação', 'publicações')}, ${qty(d.created, 'nova')}`;
   const verb = AUDIT_ACTIONS[x.action] || ({ CREATE: 'Cadastrou', UPDATE: 'Alterou', UPLOAD: 'Guardou', CONVERT: 'Transformou em cliente o' }[x.action] || 'Registrou em');
   return `${verb}${AUDIT_ACTIONS[x.action] ? '' : ` ${what}`}${name ? `: ${name}` : ''}`;
 }

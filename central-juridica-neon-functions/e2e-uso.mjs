@@ -23,7 +23,7 @@ export async function usoE2e({ base, cookie }) {
   const text = await upload('nota-ficticia.txt', 'text/plain', 'ação'), word = await upload('ata-ficticia.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'PK\u0003\u0004x');
   assert.deepEqual([await shown(text, '?ver=1'), await shown(text), await shown(word, '?ver=1')], [['inline', 'no-store'], ['attachment', 'no-store'], ['attachment', 'no-store']]);
   // Tela: o navegador só baixa de novo o que mudou, e a política de segurança continua em todas as respostas.
-  for (const [route, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/styles.css', 'text/css'], ['/fonte.woff2', 'font/woff2'], ['/marca.svg', 'image/svg'], ['/logo.svg', 'image/svg'], ['/logo.png', 'image/png']]) {
+  for (const [route, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/styles.css', 'text/css'], ['/fonte.woff2', 'font/woff2'], ['/marca.svg', 'image/svg'], ['/logo.svg', 'image/svg'], ['/logo.png', 'image/png'], ['/app.webmanifest', 'application/manifest+json'], ['/sw.js', 'text/javascript'], ['/icone-192.png', 'image/png'], ['/icone-512.png', 'image/png'], ['/icone-cheio-512.png', 'image/png'], ['/icone-apple.png', 'image/png']]) {
     const first = await fetch(base + route), again = await fetch(base + route, { headers: { 'if-none-match': `W/${first.headers.get('etag')}` } });
     assert.ok(first.headers.get('content-type').startsWith(type) && !first.headers.get('cache-control').includes('no-store'), route);
     assert.deepEqual([first.status, again.status, (await again.text()).length, again.headers.get('content-security-policy')], [200, 304, 0, first.headers.get('content-security-policy')], route);
