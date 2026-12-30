@@ -110,6 +110,75 @@ await replaceOnce(app, "if(view==='djen') return await renderDjen();", "if(view=
 for (const file of ['rotina.js', 'rotina-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
 await fs.appendFile(path.join(work, 'runtime/public/styles.css'), '\n[hidden]{display:none!important}.list-item .toolbar-actions{margin-top:10px}.deadline-months{display:flex;flex-wrap:wrap;gap:16px}.deadline-month{width:auto;min-width:0;border-collapse:collapse}.deadline-month caption{font-weight:700;text-align:left}.deadline-month th,.deadline-month td{padding:4px 7px;text-align:center;border:0}.deadline-month .day-start{outline:2px solid currentColor;outline-offset:-2px}.deadline-month .day-on{background:#dbe7f5;color:#12233a}.deadline-month .day-end{background:#12233a;color:#fff;font-weight:700}\n');
 
+// Uso: menu agrupado, tela Hoje, edição de cadastros, importação de planilha e andamentos do DataJud.
+const page = path.join(work, 'runtime/public/index.html');
+const item = (view, label, hidden = '') => `<button data-view="${view}"${hidden}>${label}</button>`;
+const nav = `<nav id="nav" aria-label="Menu">
+          ${item('dashboard', 'Hoje')}
+          <p class="nav-group">Prazos</p>${item('djen', 'Intimações')}${item('tasks', 'Tarefas e prazos')}
+          <p class="nav-group">Casos</p>${item('processes', 'Processos')}${item('clients', 'Clientes')}${item('atendimento', 'Atendimento')}${item('agreements', 'Acordos')}${item('executions', 'Execuções')}
+          <p class="nav-group">Escritório</p>${item('rotina', 'Rotina')}${item('finance', 'Financeiro')}${item('documents', 'Documentos')}${item('leads', 'Contatos do site')}
+          <details id="navMore"><summary>Mais</summary>${item('reports', 'Relatórios')}${item('preventive', 'Trabalhista preventivo')}${item('evidence', 'Evidências')}${item('integrations', 'Integrações e IA')}${item('audit', 'Auditoria')}${item('users', 'Usuários', ' class="hidden"')}</details>
+        </nav>`;
+const html = await fs.readFile(page, 'utf8');
+const views = text => [...text.matchAll(/data-view="(\w+)"/g)].map(m => m[1]).sort().join();
+const oldNav = /<nav id="nav">[\s\S]*?<\/nav>/.exec(html)?.[0];
+if (!oldNav || views(oldNav) !== views(nav)) throw new Error('PATCH_MISMATCH:menu');
+await fs.writeFile(page, html.replace(oldNav, () => nav));
+await replaceOnce(page, '<button id="logoutBtn" class="ghost">Sair</button>', '<div class="side-foot"><button id="ownPassword" class="ghost">Trocar minha senha</button><button id="logoutBtn" class="ghost">Sair</button></div>');
+await replaceOnce(page, '    <main>\n', '    <button id="menuShade" aria-label="Fechar menu" hidden></button>\n    <main>\n');
+await replaceOnce(page, '    </main>\n', '    </main>\n    <nav id="tabbar" aria-label="Atalhos"><button data-go="dashboard">Hoje</button><button data-go="djen">Intimações</button><button data-go="tasks">Tarefas</button><button data-go="processes">Processos</button><button id="menuOpen">Mais</button></nav>\n');
+const appText = await fs.readFile(app, 'utf8');
+// A política de segurança da página bloqueia estilo embutido; o espaçamento está em uso.css.
+await fs.writeFile(app, appText.replace(/ style="margin-top:1[48]px"/g, ''));
+for (const file of ['importar.js', 'uso-view.js']) await fs.appendFile(app, '\n' + await fs.readFile(path.join(here, file), 'utf8'));
+await fs.appendFile(path.join(work, 'runtime/public/styles.css'), await fs.readFile(path.join(here, 'uso.css'), 'utf8'));
+
+// Auditar processo respondia 500: a variável local "process" escondia process.env.
+await replaceOnce(server, `    const process = db.processes.find(p => p.id === auditMatch[1]);
+    if (!process) return json(res, 404, { error: 'Processo não encontrado.' }, requestId);
+    const audit = auditProcess(process, new Date(), process.env.CJ_TIMEZONE || 'America/Sao_Paulo');
+    await store.mutate(state => addAudit(state, session, requestId, 'AUDIT_LOCAL', 'process', process.id,`, `    const record = db.processes.find(p => p.id === auditMatch[1]);
+    if (!record) return json(res, 404, { error: 'Processo não encontrado.' }, requestId);
+    const audit = auditProcess(record, new Date(), process.env.CJ_TIMEZONE || 'America/Sao_Paulo');
+    await store.mutate(state => addAudit(state, session, requestId, 'AUDIT_LOCAL', 'process', record.id,`);
+
+// Editar cliente: mesma transação com auditoria dos demais cadastros.
+const clientsFile = path.join(work, 'runtime/src/postgres-clients.mjs'), storeFile = path.join(work, 'runtime/src/postgres-store.mjs');
+await fs.appendFile(clientsFile, `
+export async function updateClient(q,x){const r=await q.query('UPDATE central_juridica_clients SET name=$2,status=$3,payload=$4::jsonb,updated_at=$5::timestamptz WHERE client_id=$1',[x.id,x.name,x.status,JSON.stringify(x),x.updatedAt]);if(Number(r.rowCount||0)!==1)throw new Error('CLIENT_NOT_FOUND');return clone(x);}
+`);
+await replaceOnce(storeFile, '  async findClientById(id) {', `  async updateDedicatedClient(clientRecord, auditFields) {
+    const client = await this.pool.connect();
+    try { await client.query('BEGIN'); await updateClient(client, clientRecord); const before = await readAuditState(client, { forUpdate: true }); const after = structuredClone(before); appendAuditEntry(after, auditFields, this.auditKeyring); await persistAuditDelta(client, before, after, this.auditKeyring); await client.query('COMMIT'); return clientRecord; }
+    catch (error) { try { await client.query('ROLLBACK'); } catch {} throw error; } finally { client.release(); }
+  }
+  async findClientById(id) {`);
+await fs.writeFile(storeFile, `import { updateClient } from './postgres-clients.mjs';\n${await fs.readFile(storeFile, 'utf8')}`);
+await fs.copyFile(path.join(here, 'datajud.mjs'), path.join(work, 'runtime/src/datajud.mjs'));
+await replaceOnce(server, "import { createDjen } from './djen.mjs';", "import { createDjen } from './djen.mjs';\nimport { createDatajud } from './datajud.mjs';\nconst datajud = createDatajud();");
+await replaceOnce(server, "  if (req.method === 'GET' && url.pathname === '/api/leads') {", `  const clientMatch = url.pathname.match(/^\\/api\\/clients\\/([^/]+)$/);
+  if (req.method === 'PATCH' && clientMatch && store.supportsDedicatedClients) {
+    requirePermission(session, 'clients:write');
+    const body = await readBody(req, 16 * 1024), current = await store.findClientById(clientMatch[1]);
+    if (!current) return json(res, 404, { error: 'Cliente não encontrado.' }, requestId);
+    const validation = validateClient({ ...current, ...body });
+    if (!validation.ok) return json(res, 400, { error: validation.error }, requestId);
+    const now = new Date().toISOString(), client = { ...current, ...validation.value, updatedAt: now };
+    await store.updateDedicatedClient(client, { id: newId('audit'), action: 'UPDATE', entity: 'client', entityId: client.id, requestId, actor: { id: session.user.id, role: session.user.role }, detail: { fields: Object.keys(validation.value).filter(k => validation.value[k] !== current[k]) }, at: now });
+    return json(res, 200, { client }, requestId);
+  }
+
+  const movesMatch = url.pathname.match(/^\\/api\\/processes\\/([^/]+)\\/andamentos$/);
+  if (req.method === 'GET' && movesMatch) {
+    requirePermission(session, 'processes:read');
+    const record = await store.findProcessById(movesMatch[1]);
+    if (!record) return json(res, 404, { error: 'Processo não encontrado.' }, requestId);
+    return json(res, 200, await datajud(record.number), requestId);
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/leads') {`);
+
 const binder = path.join(work, 'bind-runtime.mjs');
 await fs.copyFile(path.join(backend, 'start-central-juridica-v32-isolated.mjs'), binder);
 await replaceOnce(binder, "await import('./start.mjs');", '');

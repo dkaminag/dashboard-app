@@ -13,7 +13,7 @@ Node 24 (o do Neon Functions) e um PostgreSQL local vazio:
 
 ```bash
 node build.mjs
-node --test djen.test.mjs atendimento.test.mjs
+node --test *.test.mjs
 E2E_PG_URL=postgres://postgres:SENHA@127.0.0.1:5432/postgres node e2e-local.mjs
 ```
 
@@ -54,6 +54,13 @@ Quatro ferramentas em uma tela, sem IA, sem tabela nova e sem envio automático:
 - **Clientes sem notícia.** Dias desde o último aviso registrado. Cobrança não conta como notícia.
 
 Os prazos usam a mesma regra das Intimações. Feriado local só entra nos tribunais que têm calendário em `djen-prazo.js`. Testes: `node build.mjs && node --test rotina.test.mjs`.
+
+## Uso, importação e DataJud
+
+- `uso-view.js` entra por último no `app.js` e substitui funções de mesmo nome da v3.2: menu agrupado, barra inferior no celular, tela **Hoje**, erro dentro do formulário, endereço por tela, edição de cliente, tarefa, processo e contato do site, troca de senha.
+- **Importar planilha** (`importar.js`): colar do Google Planilhas ou CSV. Mostra o que é novo, o que já existe e o que fica de fora antes de gravar; não atualiza cadastro existente. Número CNJ com dígito errado é recusado.
+- **Levar para a agenda:** arquivo `.ics` com os prazos futuros. É uma foto do momento, não sincroniza.
+- **Ver andamentos no CNJ** (`datajud.mjs`): o servidor envia ao DataJud só o número do processo e não grava a resposta. A chave é a pública, divulgada pelo CNJ em <https://datajud-wiki.cnj.jus.br/api-publica/acesso/>; se ela mudar, atualize o arquivo ou defina `CJ_DATAJUD_KEY`. A base pode atrasar: não serve para prazo. Testado com respostas simuladas; a primeira consulta real depende da publicação.
 
 ## Implantar (exige autorização do titular)
 
