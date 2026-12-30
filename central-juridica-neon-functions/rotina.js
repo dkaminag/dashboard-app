@@ -28,7 +28,8 @@ const PUBLICATION_TASKS = [
   [/junt(ar|e|ada) .{0,60}document/, 'Pedir ao cliente os documentos indicados']
 ];
 
-function readPublication(text) {
+// known: número e data já vieram do DJEN, então não há o que avisar sobre eles.
+function readPublication(text, known = false) {
   const t = plainText(text), numbers = [], deadlines = [], notes = [];
   for (const m of t.matchAll(/(?<!\d)(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})(?!\d)/g)) {
     const number = `${m[1]}-${m[2]}.${m[3]}.${m[4]}.${m[5]}.${m[6]}`;
@@ -47,9 +48,9 @@ function readPublication(text) {
   }
   const strong = deadlines.filter(d => d.strong), distinct = [...new Set(strong.map(d => `${d.value} ${d.unit}`))];
   const chosen = distinct.length === 1 && strong[0].unit === 'dias úteis' ? strong[0].value : null;
-  if (!numbers.length) notes.push('O texto não traz número de processo no padrão do CNJ.');
-  if (numbers.length > 1) notes.push(`Há ${numbers.length} números de processo no texto. Usei o primeiro.`);
-  if (!available && !published) notes.push('O texto não diz a data de disponibilização. Preencha com a data que aparece no diário.');
+  if (!known && !numbers.length) notes.push('O texto não traz número de processo no padrão do CNJ.');
+  if (!known && numbers.length > 1) notes.push(`Há ${numbers.length} números de processo no texto. Usei o primeiro.`);
+  if (!known && !available && !published) notes.push('O texto não diz a data de disponibilização. Preencha com a data que aparece no diário.');
   if (distinct.length > 1) notes.push('Há mais de um prazo no texto. Escolha o que vale para o seu cliente.');
   else if (strong.length && strong[0].unit !== 'dias úteis') notes.push(`O prazo está em ${strong[0].unit}. A Central não conta esse tipo: preencha a data-limite à mão.`);
   else if (!strong.length) notes.push(/prazo legal/.test(t) ? 'O texto fala em "prazo legal", sem dizer quantos dias. Informe os dias.' : 'Não encontrei um prazo escrito com número de dias. Informe os dias, se houver.');

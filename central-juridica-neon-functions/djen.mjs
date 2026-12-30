@@ -109,7 +109,8 @@ export function createDjen({ pool, auditKeyring, timeZone = 'America/Sao_Paulo' 
     async status() {
       await prepare();
       const today = localDay(new Date(), timeZone);
-      const { rows } = await pool.query("SELECT payload FROM central_juridica_external_evidence WHERE provider=$1 ORDER BY (status='Pendente') DESC, occurred_at DESC, evidence_id LIMIT 500", [PROVIDER]);
+      // Se passar do limite, ficam de fora as mais novas: a pendente mais antiga é a que pode estar vencendo.
+      const { rows } = await pool.query("SELECT payload FROM central_juridica_external_evidence WHERE provider=$1 ORDER BY (status='Pendente') DESC, CASE WHEN status='Pendente' THEN occurred_at END, occurred_at DESC, evidence_id LIMIT 500", [PROVIDER]);
       const { rows: [{ pending }] } = await pool.query("SELECT count(*)::int AS pending FROM central_juridica_external_evidence WHERE provider=$1 AND status='Pendente'", [PROVIDER]);
       const fields = ['id', 'kind', 'number', 'court', 'organ', 'documentType', 'availableOn', 'oab', 'cancelled', 'status', 'processId', 'proposedProcessId', 'reviewNote', 'sourceReference'];
       return { today, oabs: await listOabs(pool, today), pending, items: rows.map(r => Object.fromEntries(fields.map(f => [f, r.payload[f] ?? null]))) };

@@ -22,10 +22,14 @@ async function renderRotina() {
   const overdue = finance ? overdueByClient(finance.entries, today) : [];
   const process = id => state.processes.find(p => p.id === id), client = id => state.clients.find(c => c.id === id);
   const due = (label, iso) => iso ? `${label}: ${date(iso)}${iso < today ? ' (passou)' : ''}` : '';
-  content.innerHTML = `${write ? `<div class="grid stats"><button class="primary" id="pubPaste">Colar publicação</button><button class="secondary" id="examNew" ${state.processes.length ? '' : 'disabled'}>Nova perícia</button>${finance ? `<button class="secondary" id="feeSplit" ${state.clients.length ? '' : 'disabled'}>Parcelar honorários</button>` : ''}</div>` : ''}
-    <div class="panel" id="examPanel"><h3>Perícias em andamento</h3><div class="list">${exams.map((x, i) => `<div class="list-item"><strong>${esc(x.kind)} · ${esc(process(x.processId)?.title || 'Processo')}</strong><small>${esc([x.status, x.date ? `${date(x.date)}${x.time ? ` às ${x.time}` : ''}${x.date < today && x.status === 'Agendada' ? ' (passou: atualize a situação)' : ''}` : 'sem data', x.place, x.expert && `perito: ${x.expert}`].filter(Boolean).join(' · '))}</small><br><small>${esc([due('Quesitos', x.questionsDue), due('Laudo', x.reportDue)].filter(Boolean).join(' · '))}</small>${write ? `<div class="toolbar-actions"><button class="secondary exam-edit" data-index="${i}">Atualizar</button><button class="secondary exam-notice" data-index="${i}">Avisar cliente</button></div>` : ''}</div>`).join('') || '<div class="empty">Nenhuma perícia em andamento.</div>'}</div></div>
-    ${finance ? `<div class="panel" id="feePanel"><h3>Honorários vencidos</h3><div class="list">${overdue.map((g, i) => `<div class="list-item"><strong>${esc(client(g.clientId)?.name || 'Cliente')} · ${money(g.total)}</strong><small>${g.entries.length} em aberto, o mais antigo há ${g.days} dia(s)</small>${write ? `<div class="toolbar-actions"><button class="secondary fee-notice" data-index="${i}">Preparar cobrança</button></div>` : ''}</div>`).join('') || '<div class="empty">Nenhum honorário vencido.</div>'}</div><p class="muted">Recebeu? Dê baixa em Financeiro.</p></div>` : ''}
-    <div class="panel" id="silentPanel"><h3>Clientes sem notícia</h3><p class="muted">Conta desde o último aviso registrado aqui. Sem nenhum registro, conta desde o cadastro do processo.</p><div class="list">${silent.map((s, i) => `<div class="list-item"><strong>${esc(s.client.name)}</strong><small><span class="badge ${s.days >= SILENT_DAYS ? 'high' : 'low'}">${s.days} dia(s)</span> ${s.last ? `último aviso em ${date(s.last)}` : 'nenhum aviso registrado'}</small>${write ? `<div class="toolbar-actions"><button class="secondary silent-notice" data-index="${i}">Preparar aviso</button></div>` : ''}</div>`).join('') || '<div class="empty">Nenhum cliente com processo ativo.</div>'}</div></div>`;
+  const line = (text, buttons) => `<div class="list-item toolbar"><div>${text}</div>${write ? `<div class="toolbar-actions">${buttons}</div>` : ''}</div>`;
+  const waiting = silent.filter(s => s.days >= SILENT_DAYS), recent = silent.filter(s => s.days < SILENT_DAYS);
+  const silentLine = s => line(`<strong>${esc(s.client.name)}</strong><small>${s.last ? `Último aviso em ${date(s.last)}, há ${days(s.days)}` : `Nenhum aviso registrado, há ${days(s.days)}`}</small>`, `<button class="secondary silent-notice" data-index="${silent.indexOf(s)}">Preparar aviso</button>`);
+  content.innerHTML = `${write ? `<div class="quick"><button class="primary" id="pubPaste">${icon('bell')}Colar publicação</button><button class="secondary" id="examNew" ${state.processes.length ? '' : 'disabled'}>${icon('evidence')}Nova perícia</button>${finance ? `<button class="secondary" id="feeSplit" ${state.clients.length ? '' : 'disabled'}>${icon('wallet')}Parcelar honorários</button>` : ''}</div>` : ''}
+    <div class="panel" id="examPanel"><h3>Perícias em andamento</h3><div class="list">${exams.map((x, i) => line(`<strong>${esc(x.kind)}</strong> <span class="badge ${x.date && x.date < today && x.status === 'Agendada' ? 'high' : ''}">${esc(x.status)}</span><br>${caseLink(x.processId, process(x.processId)?.title)}<small>${esc([x.date ? `${date(x.date)}${x.time ? ` às ${x.time}` : ''}${x.date < today && x.status === 'Agendada' ? ', já passou: atualize a situação' : ''}` : 'Sem data', x.place, x.expert && `perito: ${x.expert}`, due('Quesitos', x.questionsDue), due('Laudo', x.reportDue)].filter(Boolean).join('. '))}</small>`, `<button class="secondary exam-edit" data-index="${i}">Atualizar</button><button class="secondary exam-notice" data-index="${i}">Avisar cliente</button>`)).join('') || '<div class="empty">Nenhuma perícia em andamento.</div>'}</div></div>
+    ${finance ? `<div class="panel" id="feePanel"><h3>Honorários vencidos</h3><div class="list">${overdue.map((g, i) => line(`<strong>${esc(client(g.clientId)?.name || 'Cliente')}</strong><small>${money(g.total)} em ${g.entries.length} ${g.entries.length === 1 ? 'parcela' : 'parcelas'}, a mais antiga há ${days(g.days)}</small>`, `<button class="secondary fee-notice" data-index="${i}">Preparar cobrança</button>`)).join('') || '<div class="empty">Nenhum honorário vencido.</div>'}</div>${overdue.length ? '<p class="muted">Recebeu? Dê baixa em Financeiro, no botão "Recebi".</p>' : ''}</div>` : ''}
+    <div class="panel" id="silentPanel"><h3>Clientes sem notícia há mais de ${SILENT_DAYS} dias</h3><div class="list">${waiting.map(silentLine).join('') || `<div class="empty">${silent.length ? 'Todos foram avisados ou são recentes.' : 'Nenhum cliente com processo ativo.'}</div>`}</div>${recent.length ? `<details><summary>Avisados há menos tempo (${recent.length})</summary><div class="list">${recent.map(silentLine).join('')}</div></details>` : ''}<p class="muted">Conta desde o último aviso registrado aqui. Sem nenhum registro, conta desde o cadastro do processo.</p></div>`;
+  bindProcessLinks();
   if (!write) return;
   $('#pubPaste').onclick = openPublication;
   $('#examNew').onclick = () => openExam();
@@ -42,7 +46,7 @@ function openNotice(kind, client, processes, textFor) {
     const text = ready(), processId = fd.get('processId') || processes[0].id;
     await saveCaseText(processId, `${NOTICE_PREFIX}${kind} ${todayIso()}.txt`, `Registrado em ${new Date().toISOString()} por ${state.session?.name || state.session?.username || ''}\n\n${text}`);
     toast('Aviso registrado no processo.');
-    if (['rotina', 'dashboard'].includes(state.view)) await refreshView();
+    await refreshView();
   } : null, 'Registrar que avisei');
   const ready = () => { const text = $('#noticeText').value.trim(); if (!text) throw new Error('Escreva a mensagem.'); if (noticePending(text)) throw new Error('Complete ou apague o trecho entre colchetes.'); return text; };
   const guarded = fn => async () => { try { await fn(ready()); } catch (error) { toast(error.message); } };
@@ -73,7 +77,7 @@ function openPublication() {
     await saveCaseText(processId, `Publicação ${fd.get('dateValue') || today}.txt`, fd.get('text'));
     toast('Publicação guardada e tarefas criadas.');
     const client = state.clients.find(c => c.id === process.clientId);
-    if (['rotina', 'dashboard'].includes(state.view)) await refreshView();
+    await refreshView();
     setTimeout(() => openNotice('publicação', client, [process], p => noticeTexts.publication({ name: client?.name, title: p.title, end: dueDate })), 0);
   }, 'Registrar');
   const CHECK_TASK = 'Conferir a publicação e o prazo nos autos', form = $('#modalForm'), field = name => form.querySelector(`[name=${name}]`);
@@ -137,7 +141,7 @@ function openExam(exam = null) {
       else await postOnce('/api/tasks', { title, processId, priority: 'Alta', dueDate: next[field] }, keyOf);
     }
     toast(stale ? 'Perícia salva. Há tarefa antiga dela em aberto: conclua em Tarefas.' : 'Perícia salva.');
-    await renderRotina();
+    await refreshView();
   }, 'Salvar perícia');
 }
 
@@ -146,8 +150,8 @@ function openFeeSplit() {
   openModal('Parcelar honorários', `<div class="form-grid"><label>Cliente<select name="clientId" id="feeClient">${state.clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><label>Processo<select name="processId" id="feeProcess"></select></label><label>Valor total (R$)<input name="total" placeholder="3.500,00" required></label><label>Parcelas<input name="count" type="number" min="1" max="60" step="1" required></label><label>Primeiro vencimento<input name="first" type="date" required></label><label class="wide">Descrição<input name="description" value="Honorários" maxlength="120" required></label></div><div id="feePreview"></div><p class="muted">As parcelas entram em Financeiro como "Faturado". Vencimento em dia que o mês não tem passa para o último dia do mês.</p>`, async fd => {
     const rows = plan(fd);
     for (const r of rows) await postOnce('/api/finance', { clientId: fd.get('clientId'), processId: fd.get('processId'), direction: 'Receita', category: 'Honorários fixos', status: 'Faturado', amount: r.amount, dueDate: r.dueDate, description: `${oneLine(fd.get('description'))}, parcela ${r.number} de ${rows.length}` }, keyOf);
-    toast(`${rows.length} parcela(s) lançada(s).`);
-    await renderRotina();
+    toast(`${qty(rows.length, 'parcela lançada', 'parcelas lançadas')}.`);
+    await refreshView();
   }, 'Lançar parcelas');
   const form = $('#modalForm');
   const plan = fd => { const total = parseMoney(fd.get('total')); if (total === null) throw new Error('Escreva o valor assim: 3.500,00.'); return splitFee({ total, count: Number(fd.get('count')), first: fd.get('first') }); };

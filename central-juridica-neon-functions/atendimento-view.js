@@ -4,8 +4,11 @@ const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 const CASE_LIST_NAME = 'Lista de documentos do caso.txt';
 const OFFICE_FIELDS = ['officeName', 'officePhone', 'lawyers', 'officeAddress', 'officeEmail', 'city'];
 function officeData() { try { return JSON.parse(localStorage.getItem('central-escritorio') || '{}') || {}; } catch { return {}; } }
-// Sem nome do escritório não há timbre: contato solto no topo pareceria erro.
-const letterheadOf = office => office.officeName ? { name: office.officeName, lines: [office.officeAddress, office.officePhone, office.officeEmail] } : null;
+// O logotipo é o timbre. Se ele não carregar, vale o nome preenchido; sem nenhum dos dois, não há timbre.
+async function letterheadOf(office) {
+  const logo = await fetch('/logo.png').then(async r => r.ok ? new Uint8Array(await r.arrayBuffer()) : null).catch(() => null), lines = [office.officeAddress, office.officePhone, office.officeEmail];
+  return logo ? { logo, lines: [office.officeName, ...lines] } : office.officeName ? { name: office.officeName, lines } : null;
+}
 const bytesToBase64 = bytes => fileToBase64(new Blob([bytes]));
 const canSaveDocuments = () => state.session?.role !== 'auditor';
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -27,32 +30,12 @@ function downloadBytes(name, bytes) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 async function deliverDocx(processId, title, blocks) {
-  const name = `${title} ${todayIso()}.docx`, bytes = docxFile(blocks, letterheadOf(officeData()));
+  const name = `${title} ${todayIso()}.docx`, bytes = docxFile(blocks, await letterheadOf(officeData()));
   if (processId && canSaveDocuments()) await saveCaseDocument(processId, name, DOCX_MIME, bytes);
   downloadBytes(name, bytes);
 }
 
 const caseTypeSelect = area => `<select name="area" id="caseArea">${Object.keys(CASE_FILES).filter(k => k !== 'Todos os casos').map(k => `<option ${k === area ? 'selected' : ''}>${k}</option>`).join('')}</select>`;
-
-async function renderAtendimento(selected = state.caseProcess) {
-  await refreshCore();
-  const process = state.processes.find(p => p.id === selected) || state.processes[0] || null;
-  state.caseProcess = process?.id;
-  content.innerHTML = `<div class="toolbar"><label>Processo ou caso<select id="caseProcess">${state.processes.map(p => `<option value="${esc(p.id)}" ${p.id === process?.id ? 'selected' : ''}>${esc(p.title)} · ${esc(p.clientName || '')}</option>`).join('') || '<option value="">Nenhum cadastrado</option>'}</select></label></div>
-    <div class="grid stats">
-      <button class="secondary" id="caseInterview" ${process ? '' : 'disabled'}>Ata da primeira consulta</button>
-      <button class="secondary" id="caseContract" ${process ? '' : 'disabled'}>Contrato e procuração</button>
-      <button class="secondary" id="caseDebt">Atualizar débito</button>
-    </div>
-    <div class="panel" id="casePanel">${process ? '<p class="muted">Carregando a pasta…</p>' : '<p>Cadastre um cliente e um processo para montar a pasta. A atualização de débito já pode ser usada.</p>'}</div>`;
-  $('#caseProcess').onchange = e => renderAtendimento(e.target.value);
-  $('#caseDebt').onclick = () => openDebt(process);
-  if (!process) return;
-  const client = state.clients.find(c => c.id === process.clientId) || { name: process.clientName || '' };
-  $('#caseInterview').onclick = () => openInterview(process, client);
-  $('#caseContract').onclick = () => openContract(process, client);
-  await renderCaseFile(process, client);
-}
 
 async function renderCaseFile(process, client) {
   const { documents } = await api(`/api/documents?processId=${encodeURIComponent(process.id)}`);
@@ -64,14 +47,13 @@ async function renderCaseFile(process, client) {
     items = (await response.text()).split('\n').slice(1).map(cleanItem).filter(Boolean);
   }
   if (state.caseProcess !== process.id || !$('#casePanel')) return;
-  const status = caseFileStatus(items, documents.filter(d => d.name !== CASE_LIST_NAME && !d.name.startsWith(EXAM_PREFIX)));
+  const status = caseFileStatus(items, documents.filter(d => d.name !== CASE_LIST_NAME && DOC_KIND(d.name) === 'file'));
   const write = canSaveDocuments(), message = missingMessage(client.name, status.missing), link = whatsappLink(client.phone, message);
-  const docLink = d => `<a class="action-link" href="/api/documents/${encodeURIComponent(d.id)}/content">${esc(d.name.replace(/^\[[^\]]+\] /, ''))}</a>`;
-  $('#casePanel').innerHTML = `<div class="toolbar"><h3>Pasta de ${esc(client.name)}</h3><span class="badge ${status.missing.length ? 'mid' : 'low'}">${items.length - status.missing.length} de ${items.length} recebidos</span></div>
-    <div class="list">${status.list.map((x, i) => `<div class="list-item"><strong>${esc(x.item)}</strong>${x.documents.length ? x.documents.map(docLink).join('<br>') : '<small>Falta</small>'}${write ? `<label>${x.documents.length ? 'Juntar outro arquivo' : 'Juntar arquivo'}<input type="file" class="case-file" data-index="${i}" accept=".pdf,.docx,.xlsx,.txt,.jpg,.jpeg,.png"></label>` : ''}</div>`).join('')}</div>
-    ${status.other.length ? `<h3>Outros documentos do processo</h3><p>${status.other.map(docLink).join('<br>')}</p>` : ''}
-    ${write ? '<p><button class="secondary" id="caseList">Ajustar a lista deste caso</button></p>' : ''}
-    ${status.missing.length ? `<h3>Mensagem pedindo só o que falta</h3><textarea id="caseMessage" rows="9">${esc(message)}</textarea><div class="toolbar-actions"><button class="primary" id="caseCopy">Copiar mensagem</button>${link ? '<button class="secondary" id="caseWhats">Abrir no WhatsApp</button>' : ''}</div>${link ? '' : '<p class="muted">Cadastre o telefone do cliente com DDD para abrir direto no WhatsApp.</p>'}` : '<p><strong>Pasta completa.</strong></p>'}`;
+  const docLink = d => `<a class="action-link" href="${docHref(d, canView(d))}" ${canView(d) ? 'target="_blank" rel="noopener noreferrer"' : ''}>${esc(d.name.replace(/^\[[^\]]+\] /, ''))}</a>`;
+  $('#casePanel').innerHTML = `<div class="toolbar"><h3>Pasta de ${esc(client.name)}</h3><div class="toolbar-actions"><span class="badge ${status.missing.length ? 'mid' : 'low'}">${items.length - status.missing.length} de ${items.length} recebidos</span>${write ? '<button class="secondary" id="caseList">Ajustar a lista</button>' : ''}</div></div>
+    <div>${status.list.map((x, i) => `<div class="doc-row ${x.documents.length ? '' : 'missing'}">${icon(x.documents.length ? 'check' : 'file')}<div>${esc(x.item)}${x.documents.length ? `<br>${x.documents.map(docLink).join('<br>')}` : ' <small>falta</small>'}</div>${write ? `<label class="secondary attach">${icon('clip')}${x.documents.length ? 'Juntar outro' : 'Juntar'}<input type="file" class="case-file" data-index="${i}" aria-label="Juntar ${esc(x.item)}" accept=".pdf,.docx,.xlsx,.txt,.jpg,.jpeg,.png"></label>` : ''}</div>`).join('')}</div>
+    ${status.other.length ? `<h4>Outros documentos do processo</h4><p>${status.other.map(docLink).join('<br>')}</p>` : ''}
+    ${status.missing.length ? `<h4>Mensagem pedindo só o que falta</h4><textarea id="caseMessage" rows="9">${esc(message)}</textarea><div class="toolbar-actions"><button class="primary" id="caseCopy">Copiar mensagem</button>${link ? '<button class="secondary" id="caseWhats">Abrir no WhatsApp</button>' : ''}</div>${link ? '' : '<p class="muted">Cadastre o telefone do cliente com DDD para abrir direto no WhatsApp.</p>'}` : '<p><strong>Pasta completa.</strong></p>'}`;
   $$('.case-file').forEach(input => { input.onchange = async () => {
     const file = input.files[0];
     if (!file) return;
@@ -133,8 +115,8 @@ function openContract(process, client) {
     ${input('fixedFee', 'Honorário fixo (R$)', '', 'placeholder="3.500,00"')}${input('payment', 'Forma e vencimentos')}${input('successFee', 'Êxito (%)', '', 'inputmode="decimal"')}${input('settlement', 'Honorários se houver acordo')}${input('expenses', 'Regra das despesas', '', 'placeholder="com aprovação prévia acima de R$ 200,00"')}${input('termination', 'Honorários se o contrato acabar antes')}
     <p class="wide"><strong>Poderes especiais da procuração</strong><br><span class="muted">Marque só o que o cliente autorizou.</span></p>${checks('powers', SPECIAL_POWERS)}
     <label class="check-line wide"><input type="checkbox" name="substitution"> Permitir substabelecimento</label>
-    <p class="wide"><strong>Escritório</strong><br><span class="muted">Fica lembrado só neste aparelho e vira o timbre de todos os documentos em Word.</span></p>
-    ${input('officeName', 'Nome do escritório no timbre', office.officeName, 'maxlength="80"')}${input('officePhone', 'Telefone no timbre', office.officePhone)}    <label class="wide">Advogados e OAB<textarea name="lawyers" rows="2">${esc(office.lawyers || '')}</textarea></label>${input('officeAddress', 'Endereço', office.officeAddress)}${input('officeEmail', 'E-mail', office.officeEmail)}${input('city', 'Cidade da assinatura', office.city)}
+    <p class="wide"><strong>Escritório</strong><br><span class="muted">Fica lembrado só neste aparelho e sai abaixo do logotipo em todos os documentos em Word.</span></p>
+    ${input('officeName', 'Nome do escritório (opcional)', office.officeName, 'maxlength="80"')}${input('officePhone', 'Telefone no timbre', office.officePhone)}    <label class="wide">Advogados e OAB<textarea name="lawyers" rows="2">${esc(office.lawyers || '')}</textarea></label>${input('officeAddress', 'Endereço', office.officeAddress)}${input('officeEmail', 'E-mail', office.officeEmail)}${input('city', 'Cidade da assinatura', office.city)}
     <p class="muted wide">O que ficar em branco sai realçado no Word. Os dados do cliente ficam só no documento gerado. Revise antes de assinar.</p></div>`, async fd => {
     const d = { ...Object.fromEntries(fd), scope: fd.getAll('scope'), powers: fd.getAll('powers'), substitution: fd.has('substitution'), dateText: todayText() };
     if (d.fixedFee && parseMoney(d.fixedFee) === null) throw new Error('Escreva o honorário fixo assim: 3.500,00.');

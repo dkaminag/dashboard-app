@@ -95,3 +95,9 @@ test('Word sai numerado, com timbre só quando há nome do escritório', async (
   assert.ok(withHead.includes('NUMPAGES') && plainDoc.includes('NUMPAGES'));
   assert.ok(!plainDoc.includes('header1.xml'));
 });
+test('Word com logotipo: imagem no cabeçalho, na proporção do arquivo', async () => {
+  const logo = new Uint8Array(await fs.readFile(new URL('./logo.png', import.meta.url))), bytes = app.docxFile([{ h: 'Título', center: true }, { p: 'Texto fictício.' }], { logo, lines: ['Rua A, 10', 'contato@exemplo.test'] });
+  await fs.writeFile('.build/logo.docx', bytes);
+  const out = Buffer.from(bytes), view = new DataView(logo.buffer), [, cx, cy] = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(out.toString());
+  assert.ok(out.includes(Buffer.from(logo)) && out.includes('media/logo.png') && Math.abs(cx / cy - view.getUint32(16) / view.getUint32(20)) < 0.001);
+});

@@ -48,13 +48,19 @@ export async function djenE2e({ base, env }) {
   const status = (await call('GET', '/api/djen', { cookie: admin })).body;
   assert.deepEqual([status.pending, status.oabs[0].checkedToday, status.oabs[0].from], [3, true, addDays(today, -3)]);
   assert.ok(!JSON.stringify(status).includes('NAO GRAVAR'));
+  const older = await send({ from: addDays(today, -3), items: [item(4, { date: addDays(today, -2), number: '00000040520998160000' })] });
+  assert.deepEqual([older.status, older.body.created], [200, 1]);
+  const queue = (await call('GET', '/api/djen', { cookie: admin })).body.items.filter(i => i.status === 'Pendente').map(i => i.availableOn);
+  assert.deepEqual(queue, [addDays(today, -2), today, today, today], 'a pendente mais antiga vem primeiro');
   const linked = status.items.find(i => i.proposedProcessId);
   assert.equal(linked.number, '0000001-20.2099.8.16.0000');
   assert.equal((await call('PATCH', `/api/evidence/${linked.id}/review`, { cookie: admin, body: { decision: 'Vincular', processId: linked.proposedProcessId } })).status, 200);
-  assert.equal((await call('GET', '/api/djen', { cookie: admin })).body.pending, 2);
+  assert.equal((await call('GET', '/api/djen', { cookie: admin })).body.pending, 3);
+  const after = (await call('GET', '/api/djen', { cookie: admin })).body.items;
+  assert.deepEqual([after.length, after.at(-1).status], [4, 'Vinculado'], 'a revisada continua na lista, no fim');
   assert.equal((await call('GET', '/api/audit/integrity', { cookie: admin })).body.ok, true);
   const actions = (await call('GET', '/api/audit-log', { cookie: admin })).body.auditLog.map(a => a.action);
-  assert.equal(actions.filter(a => a === 'DJEN_PERIOD_IMPORTED').length, 2);
+  assert.equal(actions.filter(a => a === 'DJEN_PERIOD_IMPORTED').length, 3);
   console.log(JSON.stringify({ event: 'DJEN_E2E', passed: true }));
   return { cookie: admin };
 }
