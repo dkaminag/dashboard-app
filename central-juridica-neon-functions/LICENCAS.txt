@@ -9,5 +9,6 @@ fonte.woff2
   Lucide 1.97.0, pacote lucide-static. Copyright (c) 2026 Lucide Icons and Contributors.
   Licença ISC: https://lucide.dev/license
 
-marca.svg
-  Monograma do escritório Brito & Peovezan, a partir do logotipo do próprio site.
+marca.svg, logo.svg e logo.png
+  Logotipo do escritório Brito Peovezan, redesenhado em vetor a partir do arquivo enviado pelo escritório.
+  Nome composto com contornos da TeX Gyre Heros, licença GUST: https://www.gust.org.pl/projects/e-foundry/licenses

@@ -4,7 +4,7 @@ Substitui só o container do Railway. O banco já está no Neon (`little-butterf
 
 - Mesmo runtime e mesmos patches de `dashboard-backend/Dockerfile.central-juridica-v32-isolated`; `fetch-adapter.mjs` só traduz a requisição.
 - Mudança própria: listener de erro no pool, porque o Neon suspende o banco ocioso.
-- Página, tema e letra próprios (`pagina.html`, `tema.css`, `fonte.woff2`, `marca.svg`), no lugar dos da v3.2. As telas daqui entram no fim do `app.js`; a função declarada por último vale. Licenças em `LICENCAS.txt`.
+- Página, tema e letra próprios (`pagina.html`, `tema.css`, `fonte.woff2`, `marca.svg`, `logo.svg`, `logo.png`), no lugar dos da v3.2. As telas daqui entram no fim do `app.js`; a função declarada por último vale. Licenças em `LICENCAS.txt`.
 - `/` e `/api/*` respondem no mesmo endereço, como antes.
 
 ## Construir e testar
@@ -43,7 +43,7 @@ Tela com cinco ferramentas, sem tabela nova. O que é salvo vira documento do pr
 - **Ata da primeira consulta:** roteiro de perguntas por tipo de caso.
 - **Atualização de débito** (`debito.js`): IPCA (SGS 433) e taxa legal (SGS 29543), lidos do Banco Central pelo servidor (`indices.mjs`). Juros simples e proporcionais aos dias corridos (Resolução CMN 5.171/2024, art. 6º). Só aceita datas a partir de 30/08/2024 e recusa mês sem índice divulgado. Não serve para débito trabalhista, tributário ou da Fazenda Pública. O dia inicial não conta, e o IPCA vai do mês do vencimento até o mês anterior ao da data final: o advogado confere se o tribunal usa outra convenção.
 
-Todo documento em Word sai com número de página. Se o nome do escritório for preenchido em Contrato e procuração, ele vira o timbre, com endereço, telefone e e-mail; fica guardado só no aparelho.
+Todo documento em Word sai com número de página. O logotipo do escritório é o timbre; nome, endereço, telefone e e-mail entram abaixo se preenchidos em Contrato e procuração, e ficam guardados só no aparelho.
 
 `debito.casos.json` tem 200 casos calculados por outro método, em decimal exato. Os modelos são ponto de partida e exigem revisão do advogado.
 

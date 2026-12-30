@@ -45,7 +45,7 @@ function showBaseLogin(message = '') {
 function showLogin() { history.replaceState(null, '', location.pathname); showBaseLogin(); }
 function accessShell(title, description, inner) {
   const view = ensureAccessView(); $('#loginView').classList.add('hidden'); $('#appView').classList.add('hidden'); view.classList.remove('hidden');
-  const form = $('#accessForm'); form.innerHTML = `<div class="brand-mark"><svg aria-hidden="true"><use href="#marca"/></svg></div><h1>${esc(title)}</h1><p class="muted">${esc(description)}</p>${inner}<p id="accessError" class="error" role="alert"></p>`;
+  const form = $('#accessForm'); form.innerHTML = `<img class="logo" src="/logo.svg" width="787" height="249" alt="Brito Peovezan, Advocacia e Consultoria"><h1>${esc(title)}</h1><p class="muted">${esc(description)}</p>${inner}<p id="accessError" class="error" role="alert"></p>`;
   return form;
 }
 

@@ -4,8 +4,11 @@ const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 const CASE_LIST_NAME = 'Lista de documentos do caso.txt';
 const OFFICE_FIELDS = ['officeName', 'officePhone', 'lawyers', 'officeAddress', 'officeEmail', 'city'];
 function officeData() { try { return JSON.parse(localStorage.getItem('central-escritorio') || '{}') || {}; } catch { return {}; } }
-// Sem nome do escritório não há timbre: contato solto no topo pareceria erro.
-const letterheadOf = office => office.officeName ? { name: office.officeName, lines: [office.officeAddress, office.officePhone, office.officeEmail] } : null;
+// O logotipo é o timbre. Se ele não carregar, vale o nome preenchido; sem nenhum dos dois, não há timbre.
+async function letterheadOf(office) {
+  const logo = await fetch('/logo.png').then(async r => r.ok ? new Uint8Array(await r.arrayBuffer()) : null).catch(() => null), lines = [office.officeAddress, office.officePhone, office.officeEmail];
+  return logo ? { logo, lines: [office.officeName, ...lines] } : office.officeName ? { name: office.officeName, lines } : null;
+}
 const bytesToBase64 = bytes => fileToBase64(new Blob([bytes]));
 const canSaveDocuments = () => state.session?.role !== 'auditor';
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -27,7 +30,7 @@ function downloadBytes(name, bytes) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 async function deliverDocx(processId, title, blocks) {
-  const name = `${title} ${todayIso()}.docx`, bytes = docxFile(blocks, letterheadOf(officeData()));
+  const name = `${title} ${todayIso()}.docx`, bytes = docxFile(blocks, await letterheadOf(officeData()));
   if (processId && canSaveDocuments()) await saveCaseDocument(processId, name, DOCX_MIME, bytes);
   downloadBytes(name, bytes);
 }
@@ -112,8 +115,8 @@ function openContract(process, client) {
     ${input('fixedFee', 'Honorário fixo (R$)', '', 'placeholder="3.500,00"')}${input('payment', 'Forma e vencimentos')}${input('successFee', 'Êxito (%)', '', 'inputmode="decimal"')}${input('settlement', 'Honorários se houver acordo')}${input('expenses', 'Regra das despesas', '', 'placeholder="com aprovação prévia acima de R$ 200,00"')}${input('termination', 'Honorários se o contrato acabar antes')}
     <p class="wide"><strong>Poderes especiais da procuração</strong><br><span class="muted">Marque só o que o cliente autorizou.</span></p>${checks('powers', SPECIAL_POWERS)}
     <label class="check-line wide"><input type="checkbox" name="substitution"> Permitir substabelecimento</label>
-    <p class="wide"><strong>Escritório</strong><br><span class="muted">Fica lembrado só neste aparelho e vira o timbre de todos os documentos em Word.</span></p>
-    ${input('officeName', 'Nome do escritório no timbre', office.officeName, 'maxlength="80"')}${input('officePhone', 'Telefone no timbre', office.officePhone)}    <label class="wide">Advogados e OAB<textarea name="lawyers" rows="2">${esc(office.lawyers || '')}</textarea></label>${input('officeAddress', 'Endereço', office.officeAddress)}${input('officeEmail', 'E-mail', office.officeEmail)}${input('city', 'Cidade da assinatura', office.city)}
+    <p class="wide"><strong>Escritório</strong><br><span class="muted">Fica lembrado só neste aparelho e sai abaixo do logotipo em todos os documentos em Word.</span></p>
+    ${input('officeName', 'Nome do escritório (opcional)', office.officeName, 'maxlength="80"')}${input('officePhone', 'Telefone no timbre', office.officePhone)}    <label class="wide">Advogados e OAB<textarea name="lawyers" rows="2">${esc(office.lawyers || '')}</textarea></label>${input('officeAddress', 'Endereço', office.officeAddress)}${input('officeEmail', 'E-mail', office.officeEmail)}${input('city', 'Cidade da assinatura', office.city)}
     <p class="muted wide">O que ficar em branco sai realçado no Word. Os dados do cliente ficam só no documento gerado. Revise antes de assinar.</p></div>`, async fd => {
     const d = { ...Object.fromEntries(fd), scope: fd.getAll('scope'), powers: fd.getAll('powers'), substitution: fd.has('substitution'), dateText: todayText() };
     if (d.fixedFee && parseMoney(d.fixedFee) === null) throw new Error('Escreva o honorário fixo assim: 3.500,00.');

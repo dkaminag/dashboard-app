@@ -104,10 +104,10 @@ async function renderDocuments() {
 // ---------- Relatórios ----------
 async function renderReports() {
   await refreshCore();
-  content.innerHTML = `<div class="panel"><div class="form-grid"><label>Por cliente<select id="reportClient"><option value="">Escolha</option>${state.clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><label>Por processo<select id="reportProcess"><option value="">Escolha</option>${processOptions()}</select></label></div></div><div id="reportOut"></div>`;
+  content.innerHTML = `<div class="panel no-print"><div class="form-grid"><label>Por cliente<select id="reportClient"><option value="">Escolha</option>${state.clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><label>Por processo<select id="reportProcess"><option value="">Escolha</option>${processOptions()}</select></label></div></div><div id="reportOut"></div>`;
   const out = $('#reportOut'), show = html => { out.innerHTML = html; if ($('#reportPrint')) $('#reportPrint').onclick = () => print(); bindProcessLinks(); };
   const facts = rows => `<dl class="facts">${rows.filter(x => x[1] !== null && x[1] !== undefined && x[1] !== '').map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
-  const head = (title, more = '') => `<div class="toolbar"><h3>${esc(title)}</h3><div class="toolbar-actions">${more}<button class="secondary" id="reportPrint">Imprimir ou salvar em PDF</button></div></div><p class="muted">Brito &amp; Peovezan, ${todayText()}</p>`;
+  const head = (title, more = '') => `<img class="logo print-only" src="/logo.svg" width="787" height="249" alt=""><div class="toolbar"><h3>${esc(title)}</h3><div class="toolbar-actions">${more}<button class="secondary" id="reportPrint">Imprimir ou salvar em PDF</button></div></div><p class="muted">Relatório de ${todayText()}</p>`;
   const load = (other, fn) => async event => { const id = event.target.value; $(other).value = ''; if (!id) return show(''); show('<p class="muted">Montando o relatório…</p>'); try { show(`<div class="panel">${await fn(id)}</div>`); } catch (error) { if (!error.handled) show(`<p class="danger-text">${esc(error.message)}</p>`); } };
   $('#reportClient').onchange = load('#reportProcess', async id => {
     const { report: x } = await api(`/api/reports/client/${encodeURIComponent(id)}`);

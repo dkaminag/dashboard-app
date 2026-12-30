@@ -44,7 +44,7 @@ await replaceOnce(
 const pub = path.join(work, 'runtime/public'), app = path.join(pub, 'app.js'), views = text => [...text.matchAll(/data-view="(\w+)"/g)].map(m => m[1]);
 const pageText = await fs.readFile(path.join(here, 'pagina.html'), 'utf8'), missing = views(await fs.readFile(path.join(pub, 'index.html'), 'utf8')).filter(v => !views(pageText).includes(v));
 if (missing.length) throw new Error(`PATCH_MISMATCH:menu:${missing}`);
-for (const [from, to] of [['pagina.html', 'index.html'], ['tema.css', 'styles.css'], ['fonte.woff2', 'fonte.woff2'], ['marca.svg', 'marca.svg']]) await fs.copyFile(path.join(here, from), path.join(pub, to));
+for (const [from, to] of [['pagina.html', 'index.html'], ['tema.css', 'styles.css'], ['fonte.woff2', 'fonte.woff2'], ['marca.svg', 'marca.svg'], ['logo.svg', 'logo.svg'], ['logo.png', 'logo.png']]) await fs.copyFile(path.join(here, from), path.join(pub, to));
 // A política de segurança da página bloqueia estilo embutido; o espaçamento está em tema.css.
 await fs.writeFile(app, (await fs.readFile(app, 'utf8')).replace(/ style="margin-top:1[48]px"/g, ''));
 // Um script só: a função declarada por último vale, e as telas daqui substituem as da v3.2.
@@ -82,7 +82,7 @@ await replaceOnce(server, "  if (djen && req.method === 'GET' && url.pathname ==
   }
   if (djen && req.method === 'GET' && url.pathname === '/api/djen') {`);
 // Arquivos da tela: o navegador guarda e só baixa de novo quando mudam. As respostas de /api continuam sem cópia.
-await replaceOnce(server, "'.svg': 'image/svg+xml',", "'.svg': 'image/svg+xml', '.woff2': 'font/woff2',");
+await replaceOnce(server, "'.svg': 'image/svg+xml',", "'.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png',");
 await replaceOnce(server, `    const data = await fs.readFile(filePath);
     securityHeaders(res);
     res.statusCode = 200;
