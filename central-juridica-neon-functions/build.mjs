@@ -114,6 +114,16 @@ const binder = path.join(work, 'bind-runtime.mjs');
 await fs.copyFile(path.join(backend, 'start-central-juridica-v32-isolated.mjs'), binder);
 await replaceOnce(binder, "await import('./start.mjs');", '');
 
+// Recusar dias inexistentes antes de gravar. Date sozinho normaliza 31/02.
+for (const file of ['domain.mjs', 'finance.mjs']) {
+  await replaceOnce(path.join(work,'runtime/src',file),
+    'return Number.isNaN(d.getTime()) ? null : s;',
+    'return Number.isNaN(d.getTime()) || d.toISOString().slice(0,10) !== s ? null : s;');
+}
+await replaceOnce(path.join(work,'runtime/src/preventive.mjs'),
+  'return Number.isNaN(Date.parse(`${s}T00:00:00Z`))?null:s;',
+  'const d=new Date(`${s}T00:00:00Z`);return Number.isNaN(d.getTime())||d.toISOString().slice(0,10)!==s?null:s;');
+
 await fs.mkdir(dist);
 await fs.cp(path.join(work, 'runtime'), path.join(dist, 'runtime'), { recursive: true });
 await fs.copyFile(binder, path.join(dist, 'bind-runtime.mjs'));
