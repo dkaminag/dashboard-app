@@ -28,20 +28,33 @@ async function djenPage(params, { fetchFn, wait }, attempt = 0) {
   return body;
 }
 
-// Devolve o período inteiro ou lança erro: consulta pela metade nunca conta como feita.
-async function djenCollect(oab, from, to, { fetchFn = fetch, wait = djenDelay } = {}) {
-  const [, uf, number] = /^([A-Z]{2})(.+)$/.exec(oab);
+// Devolve o período inteiro ou lança erro: consulta pela metade nunca conta como feita. A busca é por OAB ou por { name }.
+async function djenCollect(target, from, to, options) {
+  if (!target?.name) return djenPages(target, from, to, options);
+  const found = new Map();
+  for (const [i, term] of searchNames(target.name).entries()) {
+    if (i) await (options?.wait || djenDelay)(DJEN_GAP_MS);
+    for (const x of await djenPages({ name: target.name, term }, from, to, options)) found.set(x.id, x);
+  }
+  return [...found.values()];
+}
+async function djenPages(target, from, to, { fetchFn = fetch, wait = djenDelay } = {}) {
+  const name = target?.name || '', oab = name ? '' : target, label = name || `OAB ${oab}`, [, uf, number] = name ? [] : /^([A-Z]{2})(.+)$/.exec(oab);
+  const parties = x => (x.destinatarios || []).map(d => d?.nome).filter(Boolean);
+  // Publicação sem as partes não dá para descartar: segue para a advogada conferir.
+  const mine = x => !parties(x).length || parties(x).some(n => nameMatches(n, name));
   const items = [];
   let size = 100;
   for (let page = 1; ; page += 1) {
-    const body = await djenPage({ numeroOab: number, ufOab: uf, dataDisponibilizacaoInicio: from, dataDisponibilizacaoFim: to, pagina: page, itensPorPagina: size }, { fetchFn, wait });
-    if (body.count > DJEN_MAX_ITEMS) throw new Error(`Mais de ${DJEN_MAX_ITEMS} publicações da OAB ${oab} em uma semana. Consulte no site do DJEN.`);
+    const body = await djenPage({ ...(name ? { nomeParte: target.term } : { numeroOab: number, ufOab: uf }), dataDisponibilizacaoInicio: from, dataDisponibilizacaoFim: to, pagina: page, itensPorPagina: size }, { fetchFn, wait });
+    if (body.count > DJEN_MAX_ITEMS) throw new Error(`Mais de ${DJEN_MAX_ITEMS} publicações de ${label} em uma semana. Consulte no site do DJEN.`);
     // O DJEN ignora filtro desconhecido sem avisar: se nenhum advogado confere, a lista não é desta OAB.
     const lawyers = body.items.flatMap(x => (x.destinatarioadvogados || []).map(d => d.advogado || {}));
     const digits = v => String(v || '').replace(/\D/g, '').replace(/^0+/, '');
-    if (lawyers.length && !lawyers.some(a => digits(a.numero_oab) === digits(number) && String(a.uf_oab).toUpperCase() === uf)) throw new Error(`A resposta do DJEN não corresponde à OAB ${oab}.`);
+    if (name && page === 1 && body.items.length && !body.items.some(x => !parties(x).length || parties(x).some(n => nameNear(n, name)))) throw new Error(`A resposta do DJEN não corresponde a ${name}. Confira a razão social no cadastro do cliente.`);
+    if (!name && lawyers.length && !lawyers.some(a => digits(a.numero_oab) === digits(number) && String(a.uf_oab).toUpperCase() === uf)) throw new Error(`A resposta do DJEN não corresponde à OAB ${oab}.`);
     items.push(...body.items);
-    if (items.length >= body.count) return items.map(djenItem);
+    if (items.length >= body.count) return (name ? items.filter(mine) : items).map(djenItem);
     await wait(DJEN_GAP_MS);
     if (!body.items.length) {
       // Página grande demais volta vazia com total preenchido.
@@ -55,22 +68,27 @@ let djenRunning = null;
 function djenSync(options = {}) {
   djenRunning ??= (async () => {
     const wait = options.wait || djenDelay;
-    const { today, oabs } = await api('/api/djen');
-    const periods = oabs.flatMap(({ oab, from }) => {
+    const { today, oabs, watches = [] } = await api('/api/djen');
+    // As OABs vêm primeiro. Empresa que falha não derruba as outras nem a consulta das advogadas.
+    const periods = [...oabs, ...watches].flatMap(({ oab, clientId, name, from }) => {
       const list = [];
       for (let start = from; start <= today; start = djenAddDays(start, DJEN_CHUNK_DAYS)) {
         const last = djenAddDays(start, DJEN_CHUNK_DAYS - 1);
-        list.push({ oab, from: start, to: last < today ? last : today });
+        list.push({ oab, clientId, name, from: start, to: last < today ? last : today });
       }
       return list;
     });
-    let created = 0;
-    for (const [i, { oab, from, to }] of periods.entries()) {
+    let created = 0; const failed = new Map();
+    for (const [i, { oab, clientId, name, from, to }] of periods.entries()) {
+      if (failed.has(clientId)) continue;
       if (i) await wait(DJEN_GAP_MS);
       options.step?.(i + 1, periods.length);
-      const items = await djenCollect(oab, from, to, options);
-      created += (await api('/api/djen/import', { method: 'POST', body: JSON.stringify({ oab, from, to, items }) })).created;
+      try {
+        const items = await djenCollect(clientId ? { name } : oab, from, to, options);
+        created += (await api('/api/djen/import', { method: 'POST', body: JSON.stringify({ ...(clientId ? { watch: clientId } : { oab }), from, to, items }) })).created;
+      } catch (error) { if (!clientId || error.handled) throw error; failed.set(clientId, `${name}: ${error.message}`); }
     }
+    options.failed?.([...failed.values()]);
     return created;
   })().finally(() => { djenRunning = null; });
   return djenRunning;
@@ -110,6 +128,7 @@ function djenQueue(items, processes, today) {
     g.items.sort((a, b) => a.availableOn.localeCompare(b.availableOn));
     const live = g.items.filter(x => !x.cancelled), kinds = plain(live.map(x => `${x.kind} ${x.documentType}`).join(' '));
     g.first = (live[0] || g.items[0]).availableOn;
+    g.watched = [...new Set(g.items.map(x => x.watchClientId).filter(Boolean))];
     g.organs = [...new Set(g.items.map(x => x.organ).filter(Boolean))];
     g.labor = /^(TRT|TST)/.test(g.court);
     g.criminal = /crimin|\bpena(l|is)\b|\bjuri\b|violencia domestica/.test(plain(g.organs.join(' ')));
@@ -118,7 +137,7 @@ function djenQueue(items, processes, today) {
     const limits = notice ? (g.labor ? [5, 8] : [5, 10, 15]).map(days => ({ days, end: prazoSuggest(notice.availableOn, days).end })) : [];
     g.late = Boolean(limits.length) && limits[0].end < today;
     g.limits = g.criminal ? [] : limits; // prazo penal corre em dias corridos: esta conta não serve
-    g.flags = [g.late && ['Prazo curto pode ter vencido', 'high'], live.length < g.items.length && ['Há cancelada', 'high'], /sentenca|acordao/.test(kinds) && ['Sentença ou acórdão', 'mid'], /pauta/.test(kinds) && ['Pauta de julgamento', 'mid'], g.criminal && ['Criminal', 'mid']].filter(Boolean);
+    g.flags = [g.watched.length && !g.process && ['Empresa vigiada', 'high'], g.late && ['Prazo curto pode ter vencido', 'high'], live.length < g.items.length && ['Há cancelada', 'high'], /sentenca|acordao/.test(kinds) && ['Sentença ou acórdão', 'mid'], /pauta/.test(kinds) && ['Pauta de julgamento', 'mid'], g.criminal && ['Criminal', 'mid']].filter(Boolean);
     return g;
   }).sort((a, b) => a.first.localeCompare(b.first) || b.items.length - a.items.length || a.key.localeCompare(b.key));
 }
@@ -133,6 +152,16 @@ function djenInfo({ oabs }, error = '') {
   if (late.length) return { ok: false, text: `Falta consultar hoje.${covered}` };
   return { ok: true, text: `Consulta de hoje feita: ${names(oabs)}.` };
 }
+
+// Empresas vigiadas têm aviso próprio: a falha delas não some atrás da consulta das OABs que deu certo.
+function djenWatchInfo({ watches = [] }, failed = []) {
+  if (!watches.length) return null;
+  if (failed.length) return { ok: false, text: `Vigilância incompleta. ${failed.join(' ')}` };
+  const late = watches.filter(w => !w.checkedToday);
+  return late.length ? { ok: false, text: `Falta consultar hoje pelo nome: ${late.map(w => w.name).join(', ')}.` } : { ok: true, text: `Consultadas hoje pelo nome: ${watches.map(w => w.name).join(', ')}.` };
+}
+const djenPending = d => [...d.oabs, ...(d.watches || [])].some(x => !x.checkedToday);
+const djenOptions = () => ({ step: djenStep, failed: list => { state.djenWatchFailed = list; if (list.length) state.djenFailedAt = Date.now(); } });
 
 const djenCan = (...roles) => roles.includes(state.session?.role);
 const djenKind = x => [x.kind, plain(x.documentType) === plain(x.kind) ? '' : x.documentType].filter(Boolean).join(' · ');
@@ -150,18 +179,20 @@ async function djenNotice() {
   let d = null;
   try {
     d = await api('/api/djen');
-    if (!d.oabs.length) return show(djenInfo(d).text, true);
-    if (d.oabs.some(o => !o.checkedToday)) {
+    if (!d.oabs.length && !d.watches.length) return show(djenInfo(d).text, true);
+    if (djenPending(d)) {
       if (!djenCan('admin', 'lawyer', 'assistant')) return show(djenInfo(d).text, true);
       // Concluir uma tarefa redesenha esta tela: uma consulta que acabou de falhar espera dez minutos ou o botão de Intimações.
-      if (state.djenError && Date.now() - state.djenFailedAt < 600000) { djenCount(d); return show(djenInfo(d, state.djenError).text, true); }
+      if ((state.djenError || state.djenWatchFailed?.length) && Date.now() - state.djenFailedAt < 600000) { djenCount(d); return show(state.djenError ? djenInfo(d, state.djenError).text : djenWatchInfo(d, state.djenWatchFailed).text, true); }
       show('Consultando o DJEN. Mantenha esta aba aberta.');
       state.djenError = '';
-      await djenSync({ step: djenStep });
+      await djenSync(djenOptions());
       d = await api('/api/djen');
     }
     djenCount(d);
     const late = djenQueue(d.items, state.processes, d.today).filter(g => g.late).length;
+    const watch = djenWatchInfo(d, state.djenWatchFailed);
+    if (!d.oabs.length || (watch && !watch.ok)) return show(`${d.oabs.length ? '' : `${djenInfo(d).text} `}${watch?.text || ''}${d.pending ? ` Há ${d.pending} para revisar.` : ''}`, true);
     show(d.pending ? `Consultado hoje. ${d.pending} para revisar${late ? `; em ${qty(late, 'processo')}, um prazo curto pode ter vencido` : ''}.` : 'Consultado hoje. Nada para revisar.', late > 0);
   } catch (error) {
     state.djenError = error.message; state.djenFailedAt = Date.now();
@@ -173,7 +204,7 @@ async function djenConsult() {
   const button = $('#djenRun');
   if (button) { button.disabled = true; button.textContent = 'Consultando…'; }
   state.djenError = '';
-  try { const created = await djenSync({ step: djenStep }); toast(created ? `${qty(created, 'intimação nova', 'intimações novas')}.` : 'Consulta feita. Nenhuma intimação nova.'); }
+  try { const created = await djenSync(djenOptions()); toast(created ? `${qty(created, 'intimação nova', 'intimações novas')}.` : 'Consulta feita. Nenhuma intimação nova.'); }
   catch (error) { state.djenError = error.message; state.djenFailedAt = Date.now(); }
   if (state.view === 'djen') await renderDjen({ auto: false });
 }
@@ -193,8 +224,9 @@ async function renderDjen({ auto = true } = {}) {
   djenCount(d);
   const queue = state.djenQueue = djenQueue(d.items, state.processes, d.today), reviewed = d.items.filter(x => x.status !== 'Pendente');
   const late = queue.filter(g => g.late).length, listed = queue.reduce((n, g) => n + g.items.length, 0), info = djenInfo(d, state.djenError), titles = Object.fromEntries(state.processes.map(p => [p.id, p.title]));
-  content.innerHTML = `<div class="toolbar"><div>${d.pending || info.ok ? `<strong>${d.pending} para revisar</strong>${queue.length ? ` em ${qty(queue.length, 'processo')}` : ''}` : '<strong>Consulta pendente</strong>'}${late ? ` <span class="badge high">${late} com prazo curto que pode ter vencido</span>` : ''}</div><div class="toolbar-actions">${review ? '<button id="djenOabs" class="secondary">OABs</button>' : ''}${ask && d.oabs.length ? '<button id="djenRun" class="primary">Consultar agora</button>' : ''}</div></div>
+  content.innerHTML = `<div class="toolbar"><div>${d.pending || info.ok ? `<strong>${d.pending} para revisar</strong>${queue.length ? ` em ${qty(queue.length, 'processo')}` : ''}` : '<strong>Consulta pendente</strong>'}${late ? ` <span class="badge high">${late} com prazo curto que pode ter vencido</span>` : ''}</div><div class="toolbar-actions">${review ? '<button id="djenOabs" class="secondary">OABs</button>' : ''}${ask && (d.oabs.length || d.watches.length) ? '<button id="djenRun" class="primary">Consultar agora</button>' : ''}</div></div>
     <div class="panel"><p id="djenState" role="status" data-djen-step class="${info.ok ? 'muted' : 'danger-text'}">${esc(info.text)}</p><details><summary>Como ler esta lista</summary><p class="muted">Cada linha é um processo, do mais antigo para o mais novo. Os limites são referência: contam da intimação mais antiga e só descontam feriado nacional e a suspensão de 20/12 a 20/01. Vale o prazo escrito na intimação. Esta consulta não substitui o Domicílio Judicial nem os sistemas dos tribunais.</p></details></div>
+    ${watchPanel(d)}
     <div class="panel">${queue.length ? `<input id="djenSearch" class="search" type="search" aria-label="Buscar intimação" placeholder="Número, vara ou processo" value="${esc(state.djenSearch || '')}"><div id="djenList"></div>${listed < d.pending ? `<p class="danger-text">Mostrando as ${listed} mais antigas de ${d.pending}. As outras aparecem conforme você revisa.</p>` : ''}` : `<div class="empty">${info.ok ? 'Nada para revisar.' : 'A lista aparece depois da consulta.'}</div>`}</div>
     ${reviewed.length ? `<details class="panel" id="djenDone"><summary>Já revisadas (${reviewed.length})</summary><div class="table-wrap"><table><thead><tr><th>Disponibilizada</th><th>Processo</th><th>Tipo</th><th>Decisão</th><th>Nota</th></tr></thead><tbody>${reviewed.map(x => `<tr><td>${date(x.availableOn)}</td><td><strong>${esc(x.number || 'Sem número')}</strong><br><small>${esc(titles[x.processId] || '')}</small></td><td>${esc(djenKind(x))}</td><td><span class="badge">${esc(x.status)}</span></td><td>${esc(x.reviewNote || '—')}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`;
   const draw = () => {
@@ -204,11 +236,12 @@ async function renderDjen({ auto = true } = {}) {
     $$('.djen-review').forEach(b => { b.onclick = () => openDjenReview(b.dataset.key); }); bindProcessLinks();
   };
   if ($('#djenSearch')) { $('#djenSearch').oninput = draw; draw(); }
+  bindWatchPanel();
   if ($('#djenOabs')) $('#djenOabs').onclick = () => openDjenOabs(d.oabs);
   const consult = () => djenConsult().catch(error => { if (!error.handled) toast(error.message); });
   if ($('#djenRun')) $('#djenRun').onclick = consult;
   // Abrir a tela ou salvar uma OAB nova já consulta. Depois de uma falha, só pelo botão.
-  if (auto && ask && d.oabs.some(o => !o.checkedToday) && !state.djenError) consult();
+  if (auto && ask && djenPending(d) && !state.djenError && !state.djenWatchFailed?.length) consult();
 }
 
 function openDjenOabs(oabs) {
@@ -224,6 +257,7 @@ function openDjenReview(key) {
   if (!g) return;
   const saved = new Set(), hint = 'Se houver prazo, informe os dias já com eventual contagem em dobro.';
   openModal('Revisar intimação', `<p><strong>${esc(g.number || 'Sem número')}</strong><br><span class="muted">${esc([g.court, g.organs.join('; ')].filter(Boolean).join(' · '))}</span></p>
+    ${g.watched.length ? `<p id="watchNote"><strong>Encontrada pelo nome de ${esc(g.watched.map(id => state.clients.find(c => c.id === id)?.name || 'empresa vigiada').join(', '))}.</strong> Pode ser outra empresa com nome parecido: confira as partes antes de vincular.</p>` : ''}
     ${g.items.map(x => `<div class="check-line"><label class="check-line"><input type="checkbox" name="item" value="${esc(x.id)}" ${x.availableOn === g.first ? 'checked' : ''}> ${date(x.availableOn)} · ${esc(djenKind(x))}${x.cancelled ? ' · cancelada' : ''}</label>${x.sourceReference ? `<a href="${esc(x.sourceReference)}" target="_blank" rel="noopener noreferrer">Certidão</a>` : ''}</div>`).join('')}
     ${g.items.length > 1 ? '<p class="muted">Marque só o que esta decisão resolve. O resto continua pendente.</p>' : ''}
     <div id="djenText"><p class="muted">Buscando o texto no DJEN…</p></div>
@@ -289,7 +323,7 @@ function openDjenReview(key) {
   };
   if ($('#djenRegister')) $('#djenRegister').onclick = () => {
     const parties = g.items.flatMap(x => state.djenTexts?.get(x.id)?.parties || []), names = [...new Set(parties.map(p => p.name))], side = s => parties.find(p => p.side === s)?.name;
-    openProcessForm({ number: g.number, area: g.labor ? 'Trabalhista' : 'Cível', title: ([side('A'), side('P')].filter(Boolean).join(' x ') || names[0] || `Processo ${g.number}`).slice(0, 160) }, { names, after: async () => { await renderDjen({ auto: false }); openDjenReview(key); } });
+    openProcessForm({ ...(g.watched.length === 1 ? { clientId: g.watched[0] } : {}), number: g.number, area: g.labor ? 'Trabalhista' : 'Cível', title: ([side('A'), side('P')].filter(Boolean).join(' x ') || names[0] || `Processo ${g.number}`).slice(0, 160) }, { names, after: async () => { await renderDjen({ auto: false }); openDjenReview(key); } });
   };
   (async () => {
     try {

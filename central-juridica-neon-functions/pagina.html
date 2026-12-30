@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#061f3e">
   <title>Central Jurídica, Brito Peovezan</title>
   <link rel="icon" href="/marca.svg" type="image/svg+xml">
+  <link rel="manifest" href="/app.webmanifest">
+  <link rel="apple-touch-icon" href="/icone-apple.png">
+  <meta name="apple-mobile-web-app-title" content="Central">
   <link rel="preload" href="/fonte.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -53,6 +56,7 @@
       </nav>
       <div class="side-foot">
         <p id="userRole"></p>
+        <button id="installApp" hidden><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>Instalar no celular</button>
         <button id="ownPassword"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>Minha senha</button>
         <button id="logoutBtn"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg>Sair</button>
       </div>

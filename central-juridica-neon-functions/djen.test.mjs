@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
-import { nextUntil, normalizeOab, validateItem, windowStart } from './.build/runtime/src/djen.mjs';
+import { nextUntil, normalizeOab, validateItem, watchList, windowStart } from './.build/runtime/src/djen.mjs';
 
-const source = (await Promise.all(['djen-prazo.js', 'importar.js', 'rotina.js', 'djen-view.js'].map(f => fs.readFile(new URL(`./${f}`, import.meta.url), 'utf8')))).join('\n');
+const source = (await Promise.all(['djen-prazo.js', 'importar.js', 'rotina.js', 'vigilancia.js', 'djen-view.js'].map(f => fs.readFile(new URL(`./${f}`, import.meta.url), 'utf8')))).join('\n');
 function browser(api = async () => ({})) {
   const context = vm.createContext({ URLSearchParams, AbortSignal, setTimeout, api, date: v => v.split('-').reverse().join('/'), fetch: () => { throw new Error('rede real'); } });
-  vm.runInContext(`${source}\nglobalThis.out = { djenCollect, djenSync, djenTexts, djenQueue, djenInfo, readPublication };`, context);
+  vm.runInContext(`${source}\nglobalThis.out = { djenCollect, djenSync, djenTexts, djenQueue, djenInfo, djenWatchInfo, readPublication };`, context);
   return context.out;
 }
-const { djenCollect, djenTexts, djenQueue, djenInfo, readPublication } = browser();
+const { djenCollect, djenTexts, djenQueue, djenInfo, djenWatchInfo, readPublication } = browser();
 const same = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 const response = (status, body = {}) => ({ status, ok: status === 200, json: async () => body });
 const row = (id, over = {}) => ({ id, hash: `h${id}`, numero_processo: '00000012020998160000', data_disponibilizacao: '2026-12-10', siglaTribunal: 'TJPR', destinatarioadvogados: [{ advogado: { numero_oab: '099999', uf_oab: 'PR' } }], ...over });
@@ -154,4 +154,30 @@ test('prazo sugerido é igual ao do calculador do SAN em 300 casos', async () =>
   for (const [day, days, court, published, start, end, courtEnd] of cases) assert.equal(JSON.stringify(context.suggest(day, days, court)), JSON.stringify({ published, start, end, courtEnd }), `${day} ${days} ${court}`);
   assert.equal(context.suggest('2027-01-29', 15, 'constructor').courtEnd, null);
   for (const n of [0, 1.5, 181, NaN]) assert.throws(() => context.suggest('2027-01-29', n));
+});
+
+const named = (id, name) => row(id, { destinatarios: [{ nome: name, polo: 'P' }], destinatarioadvogados: [] });
+test('empresa vigiada: só entra ligada e ativa, e a troca do nome recomeça a busca', () => {
+  const c = { id: 'c1', name: 'Fictícia', legalName: 'Fictícia Comércio Ltda', watch: true, status: 'Ativo' };
+  const [w] = watchList([c, { ...c, id: 'c2', watch: false }, { ...c, id: 'c3', status: 'Inativo' }]);
+  assert.deepEqual([w.clientId, w.name, watchList([c]).length], ['c1', 'Fictícia Comércio Ltda', 1]);
+  assert.notEqual(w.key, watchList([{ ...c, legalName: 'Outra Razão Ltda' }])[0].key);
+  const x = validateItem({ id: 7, date: '2026-12-10' }, { watch: w, from: '2026-12-08', to: '2026-12-14', now: '2026-12-14T00:00:00Z' });
+  assert.deepEqual([x.watchClientId, x.oab, x.reason], ['c1', '', 'Publicação localizada pelo nome Fictícia Comércio Ltda.']);
+});
+test('busca pelo nome: descarta outra parte e desconfia quando nada confere', async () => {
+  const mock = api([page(2, [named(1, 'FICTICIA COMERCIO - ME'), named(2, 'FICTICIA OUTRA SA')]), page(2, [named(1, 'FICTICIA COMERCIO - ME'), named(4, 'FICTÍCIA COMÉRCIO')])]);
+  same((await djenCollect({ name: 'Fictícia Comércio Ltda.' }, '2026-12-08', '2026-12-14', mock.options)).map(i => i.id), [1, 4]);
+  assert.deepEqual([...mock.calls.map(c => c.get('nomeParte')), mock.calls[0].get('numeroOab')], ['Fictícia Comércio', 'Ficticia Comercio', null]);
+  // Só homônimo na semana é resposta válida e vazia; sem as partes, a publicação segue para conferência.
+  same(await djenCollect({ name: 'Alfa Teste' }, '2026-12-08', '2026-12-14', api([page(1, [named(5, 'ALFA OUTRA')])]).options), []);
+  same((await djenCollect({ name: 'Alfa Teste' }, '2026-12-08', '2026-12-14', api([page(2, [named(5, 'ALFA OUTRA'), row(6, { destinatarios: [] })])]).options)).map(i => i.id), [6]);
+  await assert.rejects(djenCollect({ name: 'Fictícia Comércio' }, '2026-12-08', '2026-12-14', api([page(1, [named(2, 'OUTRA EMPRESA')])]).options), /não corresponde/);
+});
+test('empresa que falha não impede a OAB nem as outras empresas', async () => {
+  const sent = [], server = async (url, o) => { if (!o) return { today: '2026-12-14', oabs: [{ oab: 'PR99999', from: '2026-12-14' }], watches: [{ clientId: 'c1', name: 'Alfa Teste', from: '2026-12-14' }, { clientId: 'c2', name: 'Beta Teste', from: '2026-12-14' }] }; sent.push(JSON.parse(o.body)); return { created: 1 }; };
+  const mock = api([page(1, [row(1)]), page(1, [named(2, 'GAMA')]), page(1, [named(3, 'BETA TESTE LTDA')])]); let failed;
+  assert.equal(await browser(server).djenSync({ ...mock.options, failed: x => { failed = x; } }), 2);
+  assert.deepEqual(sent.map(x => x.oab || x.watch), ['PR99999', 'c2']); assert.match(failed[0], /Alfa Teste/);
+  assert.equal(djenWatchInfo({ watches: [{ name: 'Alfa', checkedToday: false }] }, [...failed]).ok, false);
 });

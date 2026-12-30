@@ -58,9 +58,28 @@ export async function djenE2e({ base, env }) {
   assert.equal((await call('GET', '/api/djen', { cookie: admin })).body.pending, 3);
   const after = (await call('GET', '/api/djen', { cookie: admin })).body.items;
   assert.deepEqual([after.length, after.at(-1).status], [4, 'Vinculado'], 'a revisada continua na lista, no fim');
+  // Empresa vigiada: período próprio, sem aparecer entre as OABs nem ser desligada por elas.
+  const make = body => call('POST', '/api/clients', { cookie: admin, body: { name: 'Fictícia', legalName: 'Fictícia Comércio Ltda', cnpj: '11222333000181', watch: true, ...body } });
+  assert.equal((await make({ cnpj: '11222333000182' })).status, 400);
+  const company = (await make()).body.client;
+  assert.deepEqual([company.cnpj, company.watch], ['11.222.333/0001-81', true]);
+  const bySend = body => call('POST', '/api/djen/import', { cookie: admin, body: { watch: company.id, from: addDays(today, -29), to: today, items: [item(1), item(9, { number: '00000090520998160000' })], ...body } });
+  assert.equal((await bySend({ watch: 'cli_x' })).status, 409);
+  assert.equal((await bySend({ from: addDays(today, -3) })).status, 409, 'buraco no período é recusado');
+  assert.equal((await bySend()).body.created, 1, 'a que veio pela OAB não duplica');
+  await call('PUT', '/api/djen/oabs', { cookie: admin, body: { oabs: ['PR99999'] } });
+  const watched = (await call('GET', '/api/djen', { cookie: admin })).body;
+  assert.deepEqual([watched.oabs.length, watched.watches.length, watched.watches[0].checkedToday, watched.items.filter(i => i.watchClientId === company.id).length], [1, 1, true, 1]);
+  assert.ok(!JSON.stringify(watched).includes('NOME:'));
+  const patch = body => call('PATCH', `/api/clients/${company.id}`, { cookie: admin, body });
+  assert.deepEqual([(await patch({ laborCheckedAt: today })).body.client.watch, (await patch({ phone: '45' })).body.client.laborCheckedAt], [true, today], 'editar um campo preserva os outros');
+  assert.equal((await patch({ legalName: 'Outra Razão Ltda' })).status, 200);
+  assert.equal((await call('GET', '/api/djen', { cookie: admin })).body.watches[0].until, null, 'nome novo recomeça');
+  await patch({ watch: false });
+  assert.equal((await call('GET', '/api/djen', { cookie: admin })).body.watches.length, 0);
   assert.equal((await call('GET', '/api/audit/integrity', { cookie: admin })).body.ok, true);
   const actions = (await call('GET', '/api/audit-log', { cookie: admin })).body.auditLog.map(a => a.action);
-  assert.equal(actions.filter(a => a === 'DJEN_PERIOD_IMPORTED').length, 3);
+  assert.equal(actions.filter(a => a === 'DJEN_PERIOD_IMPORTED').length, 4);
   console.log(JSON.stringify({ event: 'DJEN_E2E', passed: true }));
   return { cookie: admin };
 }

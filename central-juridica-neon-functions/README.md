@@ -33,6 +33,19 @@ O CNJ recusa consulta de fora do Brasil, e esta função roda nos EUA. Por isso 
 - Cancelamento posterior de publicação já gravada não é atualizado.
 - As publicações entram na cópia de recuperação; a lista de OABs, não. Depois de restaurar, cadastre-as de novo: a primeira consulta cobre 30 dias.
 
+## Empresas vigiadas
+
+- No cadastro do cliente: razão social, CNPJ (aceita o formato com letras) e **Vigiar esta empresa**. Os campos ficam no registro do cliente; não há tabela nova.
+- A consulta diária ao DJEN procura também a razão social, sem o tipo societário, pelo parâmetro `nomeParte`. Nome acentuado é procurado com e sem acento. Só entra publicação em que um destinatário tem aquele nome; a que vem sem as partes também entra, para conferência. O período de cada empresa fica em `central_juridica_djen_oabs`, em linha inativa com chave `NOME:`; se a razão social mudar, a busca recomeça dos últimos 30 dias.
+- Nome parecido existe: a revisão diz por qual empresa a publicação veio e pede para conferir as partes. Falha de uma empresa fica escrita e não impede a consulta das OABs.
+- Uma vez por semana, **Hoje** lembra da certidão do TRT do Paraná. A pessoa gera a certidão no site do tribunal e cola o texto; a Central recusa CNPJ de outra empresa, compara os números e cria tarefa crítica para cada ação sem cadastro. A Central não consulta o tribunal sozinha.
+- Limite: a primeira citação costuma ir para o Domicílio Judicial Eletrônico ou pelo correio, e não para o DJEN. A Central não abre o Domicílio, porque a leitura ali pode iniciar prazo.
+- **PENDING**: `nomeParte` na API real, que só responde do Brasil. Se o DJEN ignorar o parâmetro, a tela mostra que a resposta não corresponde à empresa.
+
+## Aplicativo no celular
+
+`app.webmanifest`, `sw.js` e os ícones deixam a Central instalável pelo Chrome no Android e pelo Safari no iPhone, sem loja. O `sw.js` não guarda nada: só mostra "Sem internet". Não há aviso de prazo no celular nesta versão. **PENDING**: instalação em aparelho real.
+
 ## Atendimento
 
 Tela com cinco ferramentas, sem tabela nova. O que é salvo vira documento do processo, com a cifra, a auditoria e a cópia de recuperação que já existem.
