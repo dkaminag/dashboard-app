@@ -79,6 +79,8 @@ const { atendimentoE2e } = await import('./e2e-atendimento.mjs');
 await atendimentoE2e({ base, cookie: djen.cookie });
 const { usoE2e } = await import('./e2e-uso.mjs');
 await usoE2e({ base, cookie: djen.cookie });
+const { datasE2e } = await import("./datas-e2e.mjs");
+await datasE2e({ base, cookie: djen.cookie, intakeToken: env.CJ_INTAKE_TOKEN });
 const qaLogin = async () => (await fetch(`${base}/api/login`, {
   method: 'POST', headers: { 'content-type': 'application/json', origin: base },
   body: JSON.stringify({ username: env.CJ_QA_USER, password: env.CJ_QA_PASSWORD })
